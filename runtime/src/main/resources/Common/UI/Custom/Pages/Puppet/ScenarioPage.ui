@@ -55,7 +55,11 @@ $C.@PageOverlay {
             @Anchor = (Right: 6);
           }
 
-          $C.@SmallSecondaryTextButton #StopButton {}
+          $C.@SmallSecondaryTextButton #StopButton {
+            @Anchor = (Right: 6);
+          }
+
+          $C.@SmallSecondaryTextButton #ReloadButton {}
         }
 
         Group {

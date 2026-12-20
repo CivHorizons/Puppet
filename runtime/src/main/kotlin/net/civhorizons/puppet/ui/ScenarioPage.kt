@@ -44,6 +44,9 @@ class ScenarioPage(playerRef: PlayerRef, private val runner: ScenarioRunner) :
 
     private var ticker: ScheduledFuture<*>? = null
 
+    // The scenarios as last loaded when the page was built; a reload rebuilds the list
+    private var shownGeneration = -1
+
     override fun build(
         ref: Ref<EntityStore>,
         commands: UICommandBuilder,
@@ -64,6 +67,10 @@ class ScenarioPage(playerRef: PlayerRef, private val runner: ScenarioRunner) :
         events.bindAction("#RunFailedButton", RUN_FAILED, capture = PARALLEL_VALUE)
         commands.set("#StopButton.Text", "Stop")
         events.bindAction("#StopButton", STOP)
+        commands.set("#ReloadButton.Text", "Reload")
+        commands.set("#ReloadButton.Visible", runner.reloadable)
+        events.bindAction("#ReloadButton", RELOAD)
+        shownGeneration = runner.generation
 
         buildList(commands, events)
         buildSelected(commands, events)
@@ -123,6 +130,7 @@ class ScenarioPage(playerRef: PlayerRef, private val runner: ScenarioRunner) :
         changed = commands.put("#RunAllButton.Disabled", running) || changed
         changed = commands.put("#RunFailedButton.Disabled", running || all.none { it.state == State.FAILED }) || changed
         changed = commands.put("#StopButton.Disabled", !running) || changed
+        changed = commands.put("#ReloadButton.Disabled", running) || changed
         all.forEach { changed = updateRow(it, commands) || changed }
 
         val progress = selectedProgress() ?: return changed
@@ -176,6 +184,7 @@ class ScenarioPage(playerRef: PlayerRef, private val runner: ScenarioRunner) :
     }
 
     private fun tick() {
+        if (runner.generation != shownGeneration) return rebuild()
         val commands = UICommandBuilder()
         if (update(commands)) sendUpdate(commands, false)
     }
@@ -244,6 +253,7 @@ class ScenarioPage(playerRef: PlayerRef, private val runner: ScenarioRunner) :
                     runner.cancel()
                     showStatus("Stopping. Running scenarios clean up first.")
                 }
+                RELOAD -> refresh("Reloaded ${runner.reload().scenarios} scenarios")
             }
         } catch (e: Exception) {
             PuppetPlugin.LOGGER.atSevere().withCause(e).log("Error handling scenario page action %s", data.action)
@@ -339,6 +349,7 @@ class ScenarioPage(playerRef: PlayerRef, private val runner: ScenarioRunner) :
         const val RUN_FAILED = "RunFailed"
         const val RUN_ONE = "RunOne"
         const val STOP = "Stop"
+        const val RELOAD = "Reload"
 
         const val PARALLEL_VALUE = "#ParallelInput.Value"
 

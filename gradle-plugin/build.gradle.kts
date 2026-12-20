@@ -8,6 +8,11 @@ plugins {
     id("dev.detekt")
 }
 
+dependencies {
+    // Only to set compiler options on the scenario compile, when the Kotlin plugin is applied
+    compileOnly("org.jetbrains.kotlin:kotlin-gradle-plugin-api:2.3.0")
+}
+
 gradlePlugin {
     plugins {
         create("puppet") {

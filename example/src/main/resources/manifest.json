@@ -1,0 +1,25 @@
+{
+    "Group": "CivHorizons",
+    "Name": "PuppetExample",
+    "Version": "1.0-SNAPSHOT",
+    "Description": "",
+    "Authors": [
+        {
+            "Name": "SoundTech"
+        }
+    ],
+    "Website": "",
+    "ServerVersion": ">=0.8.2",
+    "Dependencies": {
+        
+    },
+    "OptionalDependencies": {
+        
+    },
+    "DisabledByDefault": false,
+    "Main": "net.civhorizons.puppet.example.ExamplePlugin",
+    "IncludesAssetPack": false,
+    "UpdateChecker": {
+        "CurseForge": ""
+    }
+}

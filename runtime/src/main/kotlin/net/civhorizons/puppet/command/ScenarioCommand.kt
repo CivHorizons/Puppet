@@ -11,12 +11,15 @@ import com.hypixel.hytale.server.core.universe.world.World
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore
 import net.civhorizons.puppet.scenario.ScenarioReports
 import com.hypixel.hytale.server.core.entity.entities.Player
+import net.civhorizons.puppet.scenario.RunListener
+import net.civhorizons.puppet.scenario.ScenarioResult
 import net.civhorizons.puppet.scenario.ScenarioRunner
 import net.civhorizons.puppet.ui.ScenarioPage
 
 /**
  * `/scenarios` opens the Scenarios page. `/scenarios list` and `/scenarios run [name]` list them, or run them all or
- * one, and report in chat. Operators only, as every command is by default.
+ * one, and report in chat. `/scenarios reload` loads recompiled scenarios. Operators only, as every command is by
+ * default.
  */
 class ScenarioCommand(private val scenarios: ScenarioRunner) :
     AbstractPlayerCommand("scenarios", "Run scenario tests") {
@@ -24,6 +27,7 @@ class ScenarioCommand(private val scenarios: ScenarioRunner) :
     init {
         addSubCommand(ListScenarios(scenarios))
         addSubCommand(RunScenarios(scenarios))
+        addSubCommand(ReloadScenarios(scenarios))
     }
 
     override fun execute(
@@ -71,11 +75,33 @@ class ScenarioCommand(private val scenarios: ScenarioRunner) :
             playerRef.sendMessage(Message.raw("Running ${names.size} scenarios..."))
             // Scenarios wait on world threads, so they run on their own
             Thread({
-                val tell = { line: String -> playerRef.sendMessage(Message.raw(line)) }
-                val reply = runCatching { ScenarioReports.text(scenarios.run(names, parallel, tell)) }
+                var done = 0
+                val tell = object : RunListener {
+                    override fun finished(result: ScenarioResult) {
+                        val line = "[${++done}/${names.size}] ${if (result.passed) "PASS" else "FAIL"} ${result.name}"
+                        playerRef.sendMessage(Message.raw(line))
+                    }
+                }
+                val reply = runCatching { ScenarioReports.text(scenarios.run(names, parallel, tell), scenarios) }
                     .getOrElse { it.message ?: it.toString() }
                 reply.lines().filter { it.isNotBlank() }.forEach { playerRef.sendMessage(Message.raw(it)) }
             }, "Puppet-Scenarios").apply { isDaemon = true }.start()
+        }
+    }
+
+    private class ReloadScenarios(private val scenarios: ScenarioRunner) :
+        AbstractPlayerCommand("reload", "Load recompiled scenarios") {
+
+        override fun execute(
+            context: CommandContext,
+            store: Store<EntityStore>,
+            ref: Ref<EntityStore>,
+            playerRef: PlayerRef,
+            world: World,
+        ) {
+            val reply = runCatching { "Reloaded ${scenarios.reload().scenarios} scenarios" }
+                .getOrElse { it.message ?: it.toString() }
+            playerRef.sendMessage(Message.raw(reply))
         }
     }
 }
