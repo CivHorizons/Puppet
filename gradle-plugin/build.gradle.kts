@@ -1,0 +1,38 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
+// The Puppet Gradle plugin: adds the scenario source set and loads Puppet and the scenarios on runServer
+plugins {
+    `java-gradle-plugin`
+    kotlin("jvm")
+    id("dev.detekt")
+}
+
+gradlePlugin {
+    plugins {
+        create("puppet") {
+            id = "net.civhorizons.puppet"
+            implementationClass = "net.civhorizons.puppet.gradle.PuppetGradlePlugin"
+        }
+    }
+}
+
+// It runs inside Gradle, so it targets an older JVM and the Kotlin that Gradle bundles
+java {
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+kotlin {
+    coreLibrariesVersion = "2.1.0"
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
+        apiVersion = KotlinVersion.KOTLIN_2_1
+        languageVersion = KotlinVersion.KOTLIN_2_1
+    }
+}
+
+tasks.processResources {
+    val version = project.version.toString()
+    inputs.property("version", version)
+    filesMatching("puppet-gradle-plugin.properties") { expand("version" to version) }
+}

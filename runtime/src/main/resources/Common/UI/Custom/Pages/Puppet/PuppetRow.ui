@@ -1,0 +1,29 @@
+// One puppet in the sidebar. The selected one has its marker shown.
+Button #Button {
+  Padding: (Full: 6);
+  LayoutMode: Left;
+  Style: (
+    Hovered: (
+      Background: #000000(0.2),
+    )
+  );
+
+  Group #Marker {
+    Anchor: (Width: 3, Right: 8);
+    Background: #ffcc66;
+    Visible: false;
+  }
+
+  Group {
+    LayoutMode: Top;
+    FlexWeight: 1;
+
+    Label #Name {
+      Style: (RenderBold: true);
+    }
+
+    Label #Detail {
+      Style: (TextColor: #ffffff(0.5), RenderItalics: true);
+    }
+  }
+}

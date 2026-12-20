@@ -1,0 +1,77 @@
+package net.civhorizons.puppet.command
+
+import com.hypixel.hytale.component.Ref
+import com.hypixel.hytale.component.Store
+import com.hypixel.hytale.server.core.Message
+import com.hypixel.hytale.server.core.command.system.CommandContext
+import com.hypixel.hytale.server.core.command.system.arguments.types.ArgTypes
+import com.hypixel.hytale.server.core.command.system.basecommands.AbstractPlayerCommand
+import com.hypixel.hytale.server.core.universe.PlayerRef
+import com.hypixel.hytale.server.core.universe.world.World
+import com.hypixel.hytale.server.core.universe.world.storage.EntityStore
+import net.civhorizons.puppet.scenario.ScenarioReports
+import net.civhorizons.puppet.scenario.ScenarioRunner
+
+/**
+ * `/scenarios`: list the scenarios, or run them all, or one, and report the results in chat. Operators only, as
+ * every command is by default.
+ */
+class ScenarioCommand(scenarios: ScenarioRunner) : AbstractPlayerCommand("scenarios", "Run scenario tests") {
+
+    init {
+        addSubCommand(ListScenarios(scenarios))
+        addSubCommand(RunScenarios(scenarios))
+    }
+
+    override fun execute(
+        context: CommandContext,
+        store: Store<EntityStore>,
+        ref: Ref<EntityStore>,
+        playerRef: PlayerRef,
+        world: World,
+    ) {
+        playerRef.sendMessage(Message.raw("/scenarios list, or /scenarios run [name] to run all of them or one"))
+    }
+
+    private class ListScenarios(private val scenarios: ScenarioRunner) :
+        AbstractPlayerCommand("list", "List the scenarios") {
+
+        override fun execute(
+            context: CommandContext,
+            store: Store<EntityStore>,
+            ref: Ref<EntityStore>,
+            playerRef: PlayerRef,
+            world: World,
+        ) {
+            val names = scenarios.names
+            if (names.isEmpty()) playerRef.sendMessage(Message.raw("There are no scenarios"))
+            names.forEach { playerRef.sendMessage(Message.raw("- $it")) }
+        }
+    }
+
+    private class RunScenarios(private val scenarios: ScenarioRunner) :
+        AbstractPlayerCommand("run", "Run every scenario, or the one named") {
+
+        private val nameArg = withOptionalArg("name", "A scenario's name", ArgTypes.GREEDY_STRING)
+        private val parallelArg = withOptionalArg("parallel", "How many scenarios run at once", ArgTypes.INTEGER)
+
+        override fun execute(
+            context: CommandContext,
+            store: Store<EntityStore>,
+            ref: Ref<EntityStore>,
+            playerRef: PlayerRef,
+            world: World,
+        ) {
+            val names = nameArg.get(context)?.let(::listOf) ?: scenarios.names
+            val parallel = parallelArg.get(context) ?: 1
+            playerRef.sendMessage(Message.raw("Running ${names.size} scenarios..."))
+            // Scenarios wait on world threads, so they run on their own
+            Thread({
+                val tell = { line: String -> playerRef.sendMessage(Message.raw(line)) }
+                val reply = runCatching { ScenarioReports.text(scenarios.run(names, parallel, tell)) }
+                    .getOrElse { it.message ?: it.toString() }
+                reply.lines().filter { it.isNotBlank() }.forEach { playerRef.sendMessage(Message.raw(it)) }
+            }, "Puppet-Scenarios").apply { isDaemon = true }.start()
+        }
+    }
+}

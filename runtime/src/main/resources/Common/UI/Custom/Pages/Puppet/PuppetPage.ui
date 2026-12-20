@@ -1,0 +1,201 @@
+$C = "../../Common.ui";
+
+// /puppet: the puppets on the left; the selected one's controls and what it was sent on the right
+$C.@PageOverlay {
+  Background: #000000(0.7);
+  LayoutMode: Middle;
+
+  Group #Window {
+    Anchor: (Width: 1120, Height: 780);
+    LayoutMode: Top;
+
+    $C.@DecoratedContainer {
+      FlexWeight: 1;
+
+      #Title {
+        Group {
+          LayoutMode: Center;
+          Anchor: (Full: 0);
+
+          $C.@Title #PageTitle {}
+        }
+      }
+
+      #Content {
+        LayoutMode: Top;
+
+        Label #Status {
+          Anchor: (Bottom: 8);
+          Style: (TextColor: #ffcc66, Wrap: true);
+        }
+
+        Group {
+          FlexWeight: 1;
+          LayoutMode: Left;
+
+          Group #Sidebar {
+            Anchor: (Width: 300);
+            LayoutMode: Top;
+
+            Label #SidebarHeader {
+              Style: (RenderBold: true, RenderUppercase: true, TextColor: #96a9be);
+              Anchor: (Bottom: 6);
+            }
+
+            Label #NoPuppets {
+              Style: (TextColor: #ffffff(0.5), RenderItalics: true, Wrap: true);
+              Anchor: (Bottom: 6);
+            }
+
+            Group #PuppetList {
+              FlexWeight: 1;
+              LayoutMode: TopScrolling;
+              ScrollbarStyle: $C.@DefaultScrollbarStyle;
+            }
+
+            $C.@TextField #SpawnInput {
+              @Anchor = (Top: 12, Bottom: 6);
+            }
+
+            Group {
+              LayoutMode: Left;
+
+              $C.@SmallSecondaryTextButton #SpawnButton {
+                @Anchor = (Right: 6);
+              }
+
+              $C.@SmallSecondaryTextButton #RemoveAllButton {}
+            }
+          }
+
+          Group {
+            Anchor: (Width: 1, Left: 16, Right: 16);
+            Background: #ffffff(0.12);
+          }
+
+          Group #Main {
+            FlexWeight: 1;
+            LayoutMode: Top;
+
+            Label #Hint {
+              Style: (TextColor: #ffffff(0.5), RenderItalics: true, Wrap: true);
+            }
+
+            // Hidden until a puppet is selected
+            Group #Selected {
+              FlexWeight: 1;
+              LayoutMode: Top;
+
+              Label #PuppetName {
+                Style: (FontSize: 20, RenderBold: true);
+              }
+
+              Label #PuppetWhere {
+                Style: (TextColor: #ffffff(0.6));
+                Anchor: (Bottom: 10);
+              }
+
+              Group {
+                LayoutMode: Left;
+                Anchor: (Bottom: 8);
+
+                $C.@SmallSecondaryTextButton #TeleportButton {
+                  @Anchor = (Right: 6);
+                }
+
+                $C.@SmallSecondaryTextButton #WalkButton {
+                  @Anchor = (Right: 6);
+                }
+
+                $C.@SmallSecondaryTextButton #RemoveButton {}
+              }
+
+              Group {
+                LayoutMode: Left;
+                Anchor: (Bottom: 6);
+
+                $C.@TextField #CommandInput {
+                  @Anchor = (Right: 6);
+                  FlexWeight: 1;
+                }
+
+                $C.@SmallSecondaryTextButton #CommandButton {
+                  @Anchor = (Width: 120);
+                }
+              }
+
+              Group {
+                LayoutMode: Left;
+                Anchor: (Bottom: 10);
+
+                $C.@TextField #SayInput {
+                  @Anchor = (Right: 6);
+                  FlexWeight: 1;
+                }
+
+                $C.@SmallSecondaryTextButton #SayButton {
+                  @Anchor = (Width: 120);
+                }
+              }
+
+              Label #BlockHeader {
+                Style: (RenderBold: true, RenderUppercase: true, TextColor: #96a9be);
+                Anchor: (Bottom: 6);
+              }
+
+              Group {
+                LayoutMode: Left;
+                Anchor: (Bottom: 10);
+
+                $C.@SmallSecondaryTextButton #BreakButton {
+                  @Anchor = (Right: 6);
+                }
+
+                $C.@SmallSecondaryTextButton #HitButton {
+                  @Anchor = (Right: 6);
+                }
+
+                $C.@SmallSecondaryTextButton #UseButton {
+                  @Anchor = (Right: 18);
+                }
+
+                $C.@TextField #ItemInput {
+                  @Anchor = (Right: 6);
+                  FlexWeight: 1;
+                }
+
+                $C.@SmallSecondaryTextButton #PlaceButton {
+                  @Anchor = (Width: 120);
+                }
+              }
+
+              Group {
+                LayoutMode: Left;
+                Anchor: (Bottom: 6);
+
+                Label #EventsHeader {
+                  FlexWeight: 1;
+                  Style: (RenderBold: true, RenderUppercase: true, TextColor: #96a9be, VerticalAlignment: Center);
+                }
+
+                $C.@SmallSecondaryTextButton #ClearButton {}
+              }
+
+              Label #NoEvents {
+                Style: (TextColor: #ffffff(0.5), RenderItalics: true);
+              }
+
+              Group #EventList {
+                FlexWeight: 1;
+                LayoutMode: TopScrolling;
+                ScrollbarStyle: $C.@DefaultScrollbarStyle;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+$C.@BackButton {}

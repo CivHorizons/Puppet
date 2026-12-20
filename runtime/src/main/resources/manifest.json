@@ -1,0 +1,18 @@
+{
+    "Group": "CivHorizons",
+    "Name": "Puppet",
+    "Version": "1.0-SNAPSHOT",
+    "Authors": [
+        {
+            "Name": "SoundTech"
+        }
+    ],
+    "Main": "net.civhorizons.puppet.PuppetPlugin",
+    "IncludesAssetPack": true,
+    "Description": "Puppet players and scenario tests for testing plugins on a local dev server. Never install on a real server.",
+    "Website": "",
+    "ServerVersion": ">=0.8.2",
+    "Dependencies": {},
+    "OptionalDependencies": {},
+    "DisabledByDefault": false
+}
