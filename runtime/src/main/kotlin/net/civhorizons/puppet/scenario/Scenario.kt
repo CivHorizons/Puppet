@@ -9,10 +9,12 @@ import com.hypixel.hytale.server.core.modules.entity.damage.Damage
 import com.hypixel.hytale.server.core.universe.Universe
 import com.hypixel.hytale.server.core.universe.world.World
 import com.hypixel.hytale.server.core.universe.world.chunk.BlockOperations
+import com.hypixel.hytale.server.core.universe.world.storage.ChunkGrid
 import com.hypixel.hytale.server.core.universe.world.chunk.section.BlockSection
 import com.hypixel.hytale.server.core.util.FillerBlockUtil
 import com.hypixel.hytale.server.core.universe.world.SetBlockSettings
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.RotationTuple
+import net.civhorizons.puppet.PuppetPlugin
 import net.civhorizons.puppet.player.Puppet
 import net.civhorizons.puppet.player.PuppetEvent
 import net.civhorizons.puppet.player.PuppetPage
@@ -385,7 +387,7 @@ internal class PuppetScenarioContext(
 
     override fun createWorld(): World = action("A second world is made") {
         val name = "puppet-${uniqueName("extra").lowercase()}"
-        val created = Universe.get().addWorld(name, "Flat", null).get(WORLD_SECONDS, TimeUnit.SECONDS)
+        val created = addScenarioWorld(name)
         onCleanUp {
             val path = created.savePath
             Universe.get().removeWorld(name)
@@ -474,7 +476,82 @@ internal class PuppetScenarioContext(
     internal fun cleanUp() {
         cleanUps.asReversed().forEach { runCatching(it) }
         runCatching { clearArea() }
+        runCatching { restoreGround() }
         spawned.forEach { puppets.remove(it.name) }
+    }
+
+    // The area's ground as it was before the scenario: block ids, column by column, top down
+    private var ground: IntArray? = null
+
+    /**
+     * Remember the area's ground, so clean-up can mend whatever the scenario dug or blew out of it.
+     */
+    internal fun snapshotGround() {
+        loadGround()
+        ground = onWorld {
+            val grid = world.chunkStore
+            val ids = IntArray(AREA_WIDTH * AREA_WIDTH * GROUND_DEPTH)
+            forEachGroundBlock { i, x, y, z -> ids[i] = blockIdAt(grid, x, y, z) ?: UNKNOWN }
+            ids
+        }
+    }
+
+    private fun restoreGround() {
+        val ids = ground ?: return
+        loadGround()
+        val mended = onWorld {
+            val grid = world.chunkStore
+            var count = 0
+            forEachGroundBlock { i, x, y, z ->
+                val id = ids[i]
+                val now = blockIdAt(grid, x, y, z)
+                if (id != UNKNOWN && now != null && now != id) {
+                    setBlockId(grid, x, y, z, id)
+                    count++
+                }
+            }
+            count
+        }
+        if (mended > 0) PuppetPlugin.LOGGER.atInfo().log("Mended %d ground blocks at %s", mended, origin)
+    }
+
+    // Load the chunk sections under the area, which a scenario that hasn't started yet may not have loaded
+    private fun loadGround() {
+        val offsets = (-AREA_RADIUS..AREA_RADIUS step SECTION_STEP) + AREA_RADIUS
+        val heights = setOf(maxOf(0, origin.y + 1 - GROUND_DEPTH), origin.y)
+        val sections = onWorld {
+            val grid = world.chunkStore
+            buildList {
+                for (dx in offsets) for (dz in offsets) for (y in heights) {
+                    add(grid.getChunkSectionReferenceAtBlockAsync(origin.x + dx, y, origin.z + dz))
+                }
+            }
+        }
+        sections.forEach { runCatching { it.await() } }
+    }
+
+    private inline fun forEachGroundBlock(action: (Int, Int, Int, Int) -> Unit) {
+        var i = 0
+        val depth = 0 downTo 1 - GROUND_DEPTH
+        for (dx in -AREA_RADIUS..AREA_RADIUS) for (dz in -AREA_RADIUS..AREA_RADIUS) for (dy in depth) {
+            val y = origin.y + dy
+            if (y >= 0) action(i, origin.x + dx, y, origin.z + dz)
+            i++
+        }
+    }
+
+    private fun blockIdAt(grid: ChunkGrid, x: Int, y: Int, z: Int): Int? {
+        val section = grid.getChunkSectionReferenceAtBlock(x, y, z)?.takeIf { it.isValid } ?: return null
+        return grid.store.getComponent(section, BlockSection.getComponentType())?.get(x, y, z)
+    }
+
+    private fun setBlockId(grid: ChunkGrid, x: Int, y: Int, z: Int, id: Int) {
+        val section = grid.getChunkSectionReferenceAtBlock(x, y, z)?.takeIf { it.isValid } ?: return
+        val type = if (id == BlockType.EMPTY_ID) BlockType.EMPTY else BlockType.getAssetMap().getAsset(id) ?: return
+        BlockOperations.setBlock(
+            grid, section, x, y, z, id, type, RotationTuple.NONE_INDEX, FillerBlockUtil.NO_FILLER,
+            SetBlockSettings.NONE,
+        )
     }
 
     // Areas are reused by later scenarios, so nothing built here may be left in their way. Blocks are removed
@@ -528,11 +605,18 @@ internal class PuppetScenarioContext(
         const val HALF = 0.5
         const val LAST = 5
         const val POLL_MS = 50L
-        const val WORLD_SECONDS = 60L
         val EXPLOSION_GATHER_TYPES = listOf("SoftBlocks", "Soils", "Woods", "Rocks", "Benches")
         // Half an area's width, and how high scenarios build
         const val AREA_RADIUS = 24
         const val AREA_HEIGHT = 10
+        const val AREA_WIDTH = AREA_RADIUS * 2 + 1
+
+        // How far down clean-up mends the ground
+        const val GROUND_DEPTH = 8
+        const val UNKNOWN = -1
+
+        // Narrower than a chunk section, so loading every this many blocks reaches every section
+        const val SECTION_STEP = 16
         val WALK_TIMEOUT = 30.seconds
         val REJOIN_TIMEOUT = 10.seconds
     }

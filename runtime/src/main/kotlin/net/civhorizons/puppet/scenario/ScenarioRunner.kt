@@ -153,7 +153,7 @@ class ScenarioRunner(private val puppets: Puppets) {
         val tag = (System.currentTimeMillis() % TAG_RANGE).toString(TAG_RADIX)
         val worldName = "puppet-scenarios-$tag"
         PuppetPlugin.LOGGER.atInfo().log("Running %d scenarios in world %s", selected.size, worldName)
-        val world = Universe.get().addWorld(worldName, "Flat", null).get(WORLD_SECONDS, TimeUnit.SECONDS)
+        val world = addScenarioWorld(worldName)
         val puppetIds = Collections.synchronizedList(mutableListOf<java.util.UUID>())
         val pool = Executors.newFixedThreadPool(parallel)
         // Each running scenario borrows a free area, so no two scenarios ever share one
@@ -225,6 +225,7 @@ class ScenarioRunner(private val puppets: Puppets) {
         }
         val start = System.currentTimeMillis()
         val passed = try {
+            context.snapshotGround()
             scenario.body(context)
             true
         } catch (e: ScenarioFailed) {
