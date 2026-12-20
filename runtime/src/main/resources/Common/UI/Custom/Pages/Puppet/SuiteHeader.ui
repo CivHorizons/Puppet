@@ -1,0 +1,5 @@
+// A suite's name above its scenarios
+Label #Name {
+  Anchor: (Top: 8, Bottom: 2);
+  Style: (RenderBold: true, RenderUppercase: true, TextColor: #96a9be);
+}

@@ -22,12 +22,14 @@ import java.util.concurrent.TimeUnit
  *
  * - `GET  /scenarios`: the scenario names
  * - `POST /scenarios/run[?name=...&name=...&parallel=N]`: run some or all, and return the results
+ * - `POST /scenarios/cancel`: stop the run in progress
  * - `GET  /puppets`: the puppets online
  * - `POST /puppets/{name}/spawn[?world=...&x=..&y=..&z=..]`
  * - `POST /puppets/{name}/remove`
  * - `POST /puppets/{name}/command` with the command as the body, `POST /puppets/{name}/say` with text
  * - `GET  /puppets/{name}/events`: everything the puppet was sent, oldest first
  */
+@Suppress("TooManyFunctions")
 class ControlServer(private val port: Int, private val puppets: Puppets, private val scenarios: ScenarioRunner) {
 
     private var server: HttpServer? = null
@@ -80,8 +82,7 @@ class ControlServer(private val port: Int, private val puppets: Puppets, private
         val query = parseQuery(exchange.requestURI.rawQuery)
         val method = exchange.requestMethod
         return when {
-            method == "GET" && path == listOf("scenarios") -> Reply(body = scenarios.names.joinToString("\n") + "\n")
-            method == "POST" && path == listOf("scenarios", "run") -> runScenarios(query)
+            path.firstOrNull() == "scenarios" -> scenarioRoute(method, path, query)
             method == "GET" && path == listOf("puppets") ->
                 Reply(body = puppets.all.joinToString("\n") { "${it.name} ${it.uuid}" } + "\n")
             method == "POST" && path.size == PUPPET_PATH && path[0] == "puppets" && path[2] == "spawn" ->
@@ -89,6 +90,19 @@ class ControlServer(private val port: Int, private val puppets: Puppets, private
             path.size == PUPPET_PATH && path[0] == "puppets" -> puppetAction(method, path[1], path[2], query, exchange)
             else -> Reply(STATUS_NOT_FOUND, "Unknown request $method /${path.joinToString("/")}\n")
         }
+    }
+
+    private fun scenarioRoute(method: String, path: List<String>, query: Map<String, List<String>>): Reply = when {
+        method == "GET" && path == listOf("scenarios") -> Reply(body = scenarios.names.joinToString("\n") + "\n")
+        method == "POST" && path == listOf("scenarios", "run") -> runScenarios(query)
+        method == "POST" && path == listOf("scenarios", "cancel") -> cancelScenarios()
+        else -> Reply(STATUS_NOT_FOUND, "Unknown request $method /${path.joinToString("/")}\n")
+    }
+
+    private fun cancelScenarios(): Reply {
+        val wasRunning = scenarios.isRunning
+        scenarios.cancel()
+        return Reply(body = if (wasRunning) "Cancelling the run\n" else "Nothing is running\n")
     }
 
     private fun runScenarios(query: Map<String, List<String>>): Reply {

@@ -33,6 +33,9 @@ import com.hypixel.hytale.server.core.entity.entities.Player
 import com.hypixel.hytale.server.core.inventory.InventoryComponent
 import com.hypixel.hytale.server.core.inventory.ItemStack
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent
+import com.hypixel.hytale.server.core.modules.entity.damage.Damage
+import com.hypixel.hytale.server.core.modules.entity.damage.DamageCause
+import com.hypixel.hytale.server.core.modules.entity.damage.DamageSystems
 import com.hypixel.hytale.server.core.modules.entity.teleport.Teleport
 import com.hypixel.hytale.server.core.modules.interaction.BlockHarvestUtils
 import com.hypixel.hytale.server.core.modules.interaction.BlockInteractionUtils
@@ -45,6 +48,7 @@ import com.hypixel.hytale.server.core.universe.world.storage.ChunkGrid
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore
 import com.hypixel.hytale.server.core.util.MessageUtil
 import net.civhorizons.puppet.PuppetPlugin
+import org.bson.BsonBoolean
 import org.bson.BsonDocument
 import org.bson.BsonString
 import org.joml.Vector3d
@@ -158,7 +162,16 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
         val target = current?.takeUnless { packet.clear || it.key != packet.key } ?: PuppetPage(packet.key)
         packet.commands.orEmpty().forEach { command ->
             val selector = command.selector ?: return@forEach
-            if (command.type == CustomUICommandType.Set) target.values[selector] = decodeValue(command.data)
+            when (command.type) {
+                CustomUICommandType.Set -> target.values[selector] = decodeValue(command.data)
+                // Emptying a list removes what was set and bound on its rows, such as "#List[0] #Name.Text"
+                CustomUICommandType.Clear -> {
+                    val inside = { key: String -> key.startsWith("$selector[") }
+                    target.values.keys.removeIf(inside)
+                    target.bindings.keys.removeIf(inside)
+                }
+                else -> Unit
+            }
         }
         packet.eventBindings.orEmpty().forEach { binding ->
             binding.selector?.let { target.bindings[it] = binding.data ?: "{}" }
@@ -174,6 +187,9 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
         return when {
             value == null -> data.orEmpty()
             value is BsonString -> value.value
+            value is BsonBoolean -> value.value.toString()
+            value.isInt32 || value.isInt64 -> value.asNumber().longValue().toString()
+            value.isNumber -> value.asNumber().doubleValue().toString()
             value.isDocument -> runCatching {
                 val message = Message.CODEC.decode(value, ExtraInfo.THREAD_LOCAL.get())
                 MessageUtil.formatMessageToPlainString(message.formattedMessage)
@@ -285,32 +301,80 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
     }
 
     /**
-     * Hit the block at [x], [y], [z] once with an empty hand, as in survival. Reinforcements absorb hits.
+     * Hit the block at [x], [y], [z] once with the held item, or an empty hand, as in survival.
      *
      * @return true if this hit broke it
      */
     fun hitBlock(x: Int, y: Int, z: Int): CompletableFuture<Boolean> = onWorld { ref, store ->
         val grid = store.externalData.world.chunkStore
         val section = grid.getChunkSectionReferenceAtBlock(x, y, z) ?: return@onWorld false
+        val held = InventoryComponent.getItemInHand(store, ref)?.takeUnless { it.isEmpty }
         BlockHarvestUtils.performBlockDamage(
-            ref, null, Vector3i(x, y, z), null, null, null, false, 1f, 0, false, section, store, grid.store,
+            ref, ref, Vector3i(x, y, z), held, null, null, false, 1f, 0, false, section, store, grid.store,
         )
     }
 
     /**
-     * Place [itemId] at [x], [y], [z] from the active hotbar slot, which is filled with it first.
+     * Place [itemId] at [x], [y], [z] from a hotbar slot: the active one if it is empty, or else the first empty one.
+     * The slot holds the block only while placing; whatever was there before is put back afterwards.
      */
     fun placeBlock(itemId: String, x: Int, y: Int, z: Int): CompletableFuture<Unit> = onWorld { ref, store ->
         val hotbar = store.getComponent(ref, InventoryComponent.Hotbar.getComponentType()) ?: return@onWorld
-        val slot = hotbar.activeSlot.takeIf { it >= 0 } ?: 0
+        val active = hotbar.activeSlot.toInt().takeIf { it >= 0 } ?: 0
+        val isFree = { slot: Int -> hotbar.inventory.getItemStack(slot.toShort()).let { it == null || it.isEmpty } }
+        val slot = active.takeIf(isFree) ?: (0 until hotbar.inventory.capacity).firstOrNull(isFree) ?: active
+        val previous = hotbar.inventory.getItemStack(slot.toShort())
         val stack = ItemStack(itemId, 1)
         hotbar.inventory.setItemStackForSlot(slot.toShort(), stack)
-        val grid = store.externalData.world.chunkStore
-        val section = grid.getChunkSectionReferenceAtBlock(x, y, z) ?: return@onWorld
-        BlockPlaceUtils.placeBlock(
-            ref, stack, itemId, hotbar.inventory, Vector3i(0, 1, 0), Vector3i(x, y, z), BlockRotation(),
-            slot, true, section, grid.store, store, false, false, false,
-        )
+        try {
+            val grid = store.externalData.world.chunkStore
+            val section = grid.getChunkSectionReferenceAtBlock(x, y, z) ?: return@onWorld
+            BlockPlaceUtils.placeBlock(
+                ref, stack, itemId, hotbar.inventory, Vector3i(0, 1, 0), Vector3i(x, y, z), BlockRotation(),
+                slot.toByte(), true, section, grid.store, store, false, false, false,
+            )
+        } finally {
+            hotbar.inventory.setItemStackForSlot(slot.toShort(), previous)
+        }
+    }
+
+    /**
+     * Hold [quantity] of [itemId] in the active hotbar slot, replacing what was there. Null empties the hand.
+     */
+    fun hold(itemId: String?, quantity: Int = 1): CompletableFuture<Unit> = onWorld { ref, store ->
+        val hotbar = store.getComponent(ref, InventoryComponent.Hotbar.getComponentType()) ?: return@onWorld
+        val slot = hotbar.activeSlot.takeIf { it >= 0 } ?: 0
+        hotbar.inventory.setItemStackForSlot(slot.toShort(), itemId?.let { ItemStack(it, quantity) })
+    }
+
+    /**
+     * How many of [itemId] the puppet carries, in every part of its inventory.
+     */
+    fun count(itemId: String): CompletableFuture<Int> = onWorld { ref, store ->
+        var total = 0
+        InventoryComponent.getCombined(store, ref, *InventoryComponent.EVERYTHING).forEach { _, stack ->
+            if (stack != null && !stack.isEmpty && stack.itemId == itemId) total += stack.quantity
+        }
+        total
+    }
+
+    /**
+     * Empty every part of the puppet's inventory.
+     */
+    fun clearInventory(): CompletableFuture<Unit> = onWorld { ref, store ->
+        InventoryComponent.getCombined(store, ref, *InventoryComponent.EVERYTHING).clear()
+        Unit
+    }
+
+    /**
+     * Hurt [target] by [amount] as this puppet, as a melee hit does. Enough damage kills it, crediting this puppet.
+     */
+    fun attack(target: Puppet, amount: Float): CompletableFuture<Unit> {
+        val attacker = checkNotNull(playerRef?.reference?.takeIf { it.isValid }) { "$name isn't in a world" }
+        val cause = checkNotNull(DamageCause.PHYSICAL) { "Damage causes aren't loaded" }
+        return target.onWorld { ref, store ->
+            DamageSystems.executeDamage(ref, store, Damage(Damage.EntitySource(attacker), cause, amount))
+        }
     }
 
     /**

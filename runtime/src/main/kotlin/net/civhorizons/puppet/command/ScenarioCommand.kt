@@ -10,13 +10,16 @@ import com.hypixel.hytale.server.core.universe.PlayerRef
 import com.hypixel.hytale.server.core.universe.world.World
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore
 import net.civhorizons.puppet.scenario.ScenarioReports
+import com.hypixel.hytale.server.core.entity.entities.Player
 import net.civhorizons.puppet.scenario.ScenarioRunner
+import net.civhorizons.puppet.ui.ScenarioPage
 
 /**
- * `/scenarios`: list the scenarios, or run them all, or one, and report the results in chat. Operators only, as
- * every command is by default.
+ * `/scenarios` opens the Scenarios page. `/scenarios list` and `/scenarios run [name]` list them, or run them all or
+ * one, and report in chat. Operators only, as every command is by default.
  */
-class ScenarioCommand(scenarios: ScenarioRunner) : AbstractPlayerCommand("scenarios", "Run scenario tests") {
+class ScenarioCommand(private val scenarios: ScenarioRunner) :
+    AbstractPlayerCommand("scenarios", "Run scenario tests") {
 
     init {
         addSubCommand(ListScenarios(scenarios))
@@ -30,7 +33,8 @@ class ScenarioCommand(scenarios: ScenarioRunner) : AbstractPlayerCommand("scenar
         playerRef: PlayerRef,
         world: World,
     ) {
-        playerRef.sendMessage(Message.raw("/scenarios list, or /scenarios run [name] to run all of them or one"))
+        store.getComponent(ref, Player.getComponentType())?.pageManager
+            ?.openCustomPage(ref, store, ScenarioPage(playerRef, scenarios))
     }
 
     private class ListScenarios(private val scenarios: ScenarioRunner) :

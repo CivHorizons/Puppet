@@ -1,15 +1,34 @@
 package net.civhorizons.puppet.scenario
 
+import com.hypixel.hytale.codec.ExtraInfo
+import com.hypixel.hytale.math.vector.Rotation3f
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType
+import com.hypixel.hytale.server.core.entity.ExplosionConfig
+import com.hypixel.hytale.server.core.entity.ExplosionUtils
+import com.hypixel.hytale.server.core.modules.entity.damage.Damage
+import com.hypixel.hytale.server.core.universe.Universe
 import com.hypixel.hytale.server.core.universe.world.World
+import com.hypixel.hytale.server.core.universe.world.chunk.BlockOperations
+import com.hypixel.hytale.server.core.universe.world.chunk.section.BlockSection
+import com.hypixel.hytale.server.core.util.FillerBlockUtil
+import com.hypixel.hytale.server.core.universe.world.SetBlockSettings
+import com.hypixel.hytale.server.core.asset.type.blocktype.config.RotationTuple
 import net.civhorizons.puppet.player.Puppet
 import net.civhorizons.puppet.player.PuppetEvent
 import net.civhorizons.puppet.player.PuppetPage
 import net.civhorizons.puppet.player.Puppets
 import net.civhorizons.puppet.player.blockTypeAt
+import org.bson.BsonArray
+import org.bson.BsonBoolean
+import org.bson.BsonDocument
+import org.bson.BsonDouble
+import org.bson.BsonInt32
+import org.bson.BsonString
+import org.joml.Vector3d
 import org.joml.Vector3i
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
@@ -93,6 +112,63 @@ interface ScenarioContext {
     fun breakBlock(puppet: Puppet, x: Int, y: Int, z: Int)
 
     /**
+     * [puppet] hits the block at [x], [y], [z] once with what it holds.
+     *
+     * @return true if the hit broke the block
+     */
+    fun hit(puppet: Puppet, x: Int, y: Int, z: Int): Boolean
+
+    /**
+     * [puppet] holds [quantity] of [itemId] in its hand, or nothing if [itemId] is null.
+     */
+    fun hold(puppet: Puppet, itemId: String?, quantity: Int = 1)
+
+    /**
+     * Give [puppet] [quantity] of [itemId], as picking them up does.
+     */
+    fun give(puppet: Puppet, itemId: String, quantity: Int = 1)
+
+    /**
+     * How many of [itemId] [puppet] carries.
+     */
+    fun countItem(puppet: Puppet, itemId: String): Int
+
+    fun clearInventory(puppet: Puppet)
+
+    /**
+     * [attacker] hurts [target] by [amount]. Enough kills it.
+     */
+    fun attack(attacker: Puppet, target: Puppet, amount: Float)
+
+    /**
+     * Move [puppet] to [x], [y], [z] in [world], the scenario's own by default.
+     */
+    fun teleport(puppet: Puppet, x: Int, y: Int, z: Int, world: World = this.world)
+
+    /**
+     * [puppet] leaves the server and joins again, with the same name and UUID, where it stood.
+     *
+     * @return the puppet that joined; the old one is gone
+     */
+    fun rejoin(puppet: Puppet): Puppet
+
+    /**
+     * A blast at [x], [y], [z] that damages blocks within [radius], with no entity behind it. It hurts no entities.
+     * [power] is the damage, in full block breaks, at its centre; it falls off with distance.
+     */
+    fun explode(x: Int, y: Int, z: Int, radius: Int = 3, power: Float = 2f)
+
+    /**
+     * Another flat world for this scenario alone, removed when it ends.
+     */
+    fun createWorld(): World
+
+    /**
+     * [puppet] says [text] in chat.
+     */
+    fun say(puppet: Puppet, text: String)
+
+    /**
      * Run [command] as [puppet], with or without the leading `/`.
      */
     fun command(puppet: Puppet, command: String)
@@ -111,6 +187,21 @@ interface ScenarioContext {
      * Check that [puppet] is not sent [key] during [during].
      */
     fun expectNoChat(puppet: Puppet, key: String, during: Duration = 1.seconds)
+
+    /**
+     * Wait until [puppet] is sent a chat message whose text contains [text], within [within].
+     */
+    fun expectChatText(puppet: Puppet, text: String, within: Duration = 2.seconds): PuppetEvent
+
+    /**
+     * Check that [puppet] is not sent a chat message containing [text] during [during].
+     */
+    fun expectNoChatText(puppet: Puppet, text: String, during: Duration = 1.seconds)
+
+    /**
+     * Close [puppet]'s open page, as pressing Escape does.
+     */
+    fun closePage(puppet: Puppet)
 
     /**
      * Wait until [puppet] has a page open whose class name ends with [pageClass].
@@ -154,7 +245,15 @@ internal class PuppetScenarioContext(
     override val origin: Vector3i,
     private val tag: String,
 ) : ScenarioContext {
-    val steps = mutableListOf<StepResult>()
+    // Read by the Scenarios page while the scenario runs
+    val steps: MutableList<StepResult> = CopyOnWriteArrayList()
+
+    /**
+     * The step running now, if any.
+     */
+    @Volatile
+    var currentStep: String? = null
+        private set
     internal val spawned = mutableListOf<Puppet>()
     private val cleanUps = mutableListOf<() -> Unit>()
 
@@ -216,6 +315,93 @@ internal class PuppetScenarioContext(
         puppet.breakBlock(at.x, at.y, at.z).await()
     }
 
+    override fun hit(puppet: Puppet, x: Int, y: Int, z: Int): Boolean = action("${puppet.name} hits $x, $y, $z") {
+        val at = at(x, y, z)
+        puppet.hitBlock(at.x, at.y, at.z).await()
+    }
+
+    override fun hold(puppet: Puppet, itemId: String?, quantity: Int) =
+        action("${puppet.name} holds ${itemId?.let { "$quantity $it" } ?: "nothing"}") {
+            puppet.hold(itemId, quantity).await()
+        }
+
+    override fun give(puppet: Puppet, itemId: String, quantity: Int) =
+        action("${puppet.name} is given $quantity $itemId") {
+            puppet.give(itemId, quantity).await()
+        }
+
+    override fun countItem(puppet: Puppet, itemId: String): Int = puppet.count(itemId).await()
+
+    override fun clearInventory(puppet: Puppet) = action("${puppet.name} empties its inventory") {
+        puppet.clearInventory().await()
+    }
+
+    override fun attack(attacker: Puppet, target: Puppet, amount: Float) =
+        action("${attacker.name} hits ${target.name} for $amount") {
+            attacker.attack(target, amount).await()
+        }
+
+    override fun teleport(puppet: Puppet, x: Int, y: Int, z: Int, world: World) =
+        action("${puppet.name} moves to $x, $y, $z${if (world === this.world) "" else " in ${world.name}"}") {
+            val at = at(x, y, z)
+            puppet.teleport(at.x + HALF, at.y.toDouble(), at.z + HALF, world).await()
+        }
+
+    override fun rejoin(puppet: Puppet): Puppet = action("${puppet.name} leaves and joins again") {
+        val position = puppet.serverPosition().await()
+        val world = puppet.world() ?: this.world
+        puppet.connection.close()
+        val deadline = System.currentTimeMillis() + REJOIN_TIMEOUT.inWholeMilliseconds
+        while (Universe.get().getPlayer(puppet.uuid) != null || puppets[puppet.name] != null) {
+            check(System.currentTimeMillis() < deadline) { "${puppet.name} didn't leave" }
+            Thread.sleep(POLL_MS)
+        }
+        val joined = puppets.spawn(puppet.name, world, puppet.uuid).await()
+        spawned.remove(puppet)
+        spawned += joined
+        joined.teleport(position.x, position.y, position.z, world).await()
+        joined
+    }
+
+    override fun explode(x: Int, y: Int, z: Int, radius: Int, power: Float) = action("An explosion at $x, $y, $z") {
+        // The tool decides what the blast can break, as for a real explosion
+        val specs = BsonArray(EXPLOSION_GATHER_TYPES.map {
+            BsonDocument("GatherType", BsonString(it)).append("Power", BsonDouble(power.toDouble()))
+        })
+        val config = BsonDocument()
+            .append("DamageEntities", BsonBoolean.FALSE)
+            .append("BlockDamageRadius", BsonInt32(radius))
+            .append("BlockDropChance", BsonDouble(0.0))
+            .append("ItemTool", BsonDocument("Specs", specs))
+            .let { checkNotNull(ExplosionConfig.CODEC.decode(it, ExtraInfo.THREAD_LOCAL.get())) }
+        val at = at(x, y, z)
+        onWorld {
+            ExplosionUtils.performExplosion(
+                Damage.NULL_SOURCE, Vector3d(at.x + HALF, at.y + HALF, at.z + HALF), Rotation3f(), config, null,
+                world.entityStore.store, world.chunkStore.store,
+            )
+        }
+    }
+
+    override fun createWorld(): World = action("A second world is made") {
+        val name = "puppet-${uniqueName("extra").lowercase()}"
+        val created = Universe.get().addWorld(name, "Flat", null).get(WORLD_SECONDS, TimeUnit.SECONDS)
+        onCleanUp {
+            val path = created.savePath
+            Universe.get().removeWorld(name)
+            if (java.nio.file.Files.exists(path)) {
+                java.nio.file.Files.walk(path).use { paths ->
+                    paths.sorted(Comparator.reverseOrder()).forEach(java.nio.file.Files::delete)
+                }
+            }
+        }
+        created
+    }
+
+    override fun say(puppet: Puppet, text: String) = action("${puppet.name} says \"$text\"") {
+        puppet.say(text)
+    }
+
     override fun command(puppet: Puppet, command: String) =
         action("${puppet.name} runs /${command.removePrefix("/")}") {
             puppet.command(command)
@@ -236,6 +422,22 @@ internal class PuppetScenarioContext(
             val event = awaitEvent(puppet, during) { it.kind == PuppetEvent.Kind.CHAT && it.key == key }
             if (event != null) fail("${puppet.name} was told: ${event.text}")
         }
+
+    override fun expectChatText(puppet: Puppet, text: String, within: Duration): PuppetEvent =
+        expect("${puppet.name} is told \"$text\"") {
+            awaitEvent(puppet, within) { it.kind == PuppetEvent.Kind.CHAT && text in it.text }
+                ?: fail("${puppet.name} wasn't told \"$text\". Last messages: ${puppet.chat.takeLast(LAST)}")
+        }
+
+    override fun expectNoChatText(puppet: Puppet, text: String, during: Duration) =
+        expect("${puppet.name} isn't told \"$text\"") {
+            val event = awaitEvent(puppet, during) { it.kind == PuppetEvent.Kind.CHAT && text in it.text }
+            if (event != null) fail("${puppet.name} was told: ${event.text}")
+        }
+
+    override fun closePage(puppet: Puppet) = action("${puppet.name} closes its page") {
+        puppet.closePage()
+    }
 
     override fun expectPage(puppet: Puppet, pageClass: String, within: Duration): PuppetPage =
         expect("${puppet.name} sees $pageClass") {
@@ -271,19 +473,43 @@ internal class PuppetScenarioContext(
 
     internal fun cleanUp() {
         cleanUps.asReversed().forEach { runCatching(it) }
+        runCatching { clearArea() }
         spawned.forEach { puppets.remove(it.name) }
+    }
+
+    // Areas are reused by later scenarios, so nothing built here may be left in their way. Blocks are removed
+    // directly, without break events, so plugins see nothing break.
+    private fun clearArea() = onWorld {
+        val grid = world.chunkStore
+        for (dx in -AREA_RADIUS..AREA_RADIUS) for (dz in -AREA_RADIUS..AREA_RADIUS) for (dy in 1..AREA_HEIGHT) {
+            val x = origin.x + dx
+            val y = origin.y + dy
+            val z = origin.z + dz
+            val section = grid.getChunkSectionReferenceAtBlock(x, y, z)?.takeIf { it.isValid }
+            val blocks = section?.let { grid.store.getComponent(it, BlockSection.getComponentType()) }
+            if (section != null && blocks != null && blocks.get(x, y, z) != BlockType.EMPTY_ID) {
+                BlockOperations.setBlock(
+                    grid, section, x, y, z, BlockType.EMPTY_ID, BlockType.EMPTY, RotationTuple.NONE_INDEX,
+                    FillerBlockUtil.NO_FILLER, SetBlockSettings.NONE,
+                )
+            }
+        }
     }
 
     // Any failure, assertion or crash, fails the step and is reported
     @Suppress("TooGenericExceptionCaught")
     private fun <T> record(description: String, block: () -> T): T {
         val start = System.currentTimeMillis()
+        val outer = currentStep
+        currentStep = description
         return try {
             block().also { steps += StepResult(description, System.currentTimeMillis() - start) }
         } catch (e: Throwable) {
             val cause = (e as? ExecutionException)?.cause ?: e
             steps += StepResult(description, System.currentTimeMillis() - start, cause.message ?: cause.toString())
             throw ScenarioFailed(description, cause)
+        } finally {
+            currentStep = outer
         }
     }
 
@@ -302,7 +528,13 @@ internal class PuppetScenarioContext(
         const val HALF = 0.5
         const val LAST = 5
         const val POLL_MS = 50L
+        const val WORLD_SECONDS = 60L
+        val EXPLOSION_GATHER_TYPES = listOf("SoftBlocks", "Soils", "Woods", "Rocks", "Benches")
+        // Half an area's width, and how high scenarios build
+        const val AREA_RADIUS = 24
+        const val AREA_HEIGHT = 10
         val WALK_TIMEOUT = 30.seconds
+        val REJOIN_TIMEOUT = 10.seconds
     }
 }
 

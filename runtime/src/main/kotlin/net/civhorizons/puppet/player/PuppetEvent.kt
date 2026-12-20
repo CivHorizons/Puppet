@@ -35,5 +35,20 @@ class PuppetPage(val key: String?) {
      */
     fun text(selector: String): String? = values["$selector.Text"]?.let(::unquote)
 
+    /**
+     * Whether the element at [selector] is shown: true unless the page hid it.
+     */
+    fun isVisible(selector: String): Boolean = values["$selector.Visible"] != "false"
+
+    /**
+     * Whether clicking [selector] sends anything.
+     */
+    fun isBound(selector: String): Boolean = selector in bindings
+
+    /**
+     * The selectors bound to send data containing [text], such as an id, in page order.
+     */
+    fun boundTo(text: String): List<String> = bindings.filterValues { text in it }.keys.toList()
+
     private fun unquote(value: String): String = value.removeSurrounding("\"")
 }

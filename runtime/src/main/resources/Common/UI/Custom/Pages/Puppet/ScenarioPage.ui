@@ -1,0 +1,127 @@
+$C = "../../Common.ui";
+
+// /scenarios: every scenario on the left with how it did; the selected one's steps on the right
+$C.@PageOverlay {
+  Background: #000000(0.7);
+  LayoutMode: Middle;
+
+  Group #Window {
+    Anchor: (Width: 1180, Height: 800);
+    LayoutMode: Top;
+
+    $C.@DecoratedContainer {
+      FlexWeight: 1;
+
+      #Title {
+        Group {
+          LayoutMode: Center;
+          Anchor: (Full: 0);
+
+          $C.@Title #PageTitle {}
+        }
+      }
+
+      #Content {
+        LayoutMode: Top;
+
+        Label #Status {
+          Anchor: (Bottom: 8);
+          Style: (TextColor: #ffcc66, Wrap: true);
+        }
+
+        Group {
+          LayoutMode: Left;
+          Anchor: (Bottom: 10);
+
+          Label #Summary {
+            FlexWeight: 1;
+            Style: (FontSize: 16, RenderBold: true, VerticalAlignment: Center);
+          }
+
+          Label #ParallelLabel {
+            Anchor: (Right: 6);
+            Style: (TextColor: #ffffff(0.6), VerticalAlignment: Center);
+          }
+
+          $C.@TextField #ParallelInput {
+            @Anchor = (Width: 60, Right: 12);
+          }
+
+          $C.@SmallSecondaryTextButton #RunAllButton {
+            @Anchor = (Right: 6);
+          }
+
+          $C.@SmallSecondaryTextButton #RunFailedButton {
+            @Anchor = (Right: 6);
+          }
+
+          $C.@SmallSecondaryTextButton #StopButton {}
+        }
+
+        Group {
+          FlexWeight: 1;
+          LayoutMode: Left;
+
+          Group #ScenarioList {
+            Anchor: (Width: 520);
+            LayoutMode: TopScrolling;
+            ScrollbarStyle: $C.@DefaultScrollbarStyle;
+          }
+
+          Group {
+            Anchor: (Width: 1, Left: 16, Right: 16);
+            Background: #ffffff(0.12);
+          }
+
+          Group #Main {
+            FlexWeight: 1;
+            LayoutMode: Top;
+
+            Label #Hint {
+              Style: (TextColor: #ffffff(0.5), RenderItalics: true, Wrap: true);
+            }
+
+            // Hidden until a scenario is selected
+            Group #Selected {
+              FlexWeight: 1;
+              LayoutMode: Top;
+
+              Label #ScenarioName {
+                Style: (FontSize: 18, RenderBold: true, Wrap: true);
+              }
+
+              Label #ScenarioDetail {
+                Style: (TextColor: #ffffff(0.6), Wrap: true);
+                Anchor: (Bottom: 8);
+              }
+
+              Group {
+                LayoutMode: Left;
+                Anchor: (Bottom: 10);
+
+                $C.@SmallSecondaryTextButton #RunOneButton {}
+              }
+
+              Label #StepsHeader {
+                Style: (RenderBold: true, RenderUppercase: true, TextColor: #96a9be);
+                Anchor: (Bottom: 6);
+              }
+
+              Label #NoSteps {
+                Style: (TextColor: #ffffff(0.5), RenderItalics: true);
+              }
+
+              Group #StepList {
+                FlexWeight: 1;
+                LayoutMode: TopScrolling;
+                ScrollbarStyle: $C.@DefaultScrollbarStyle;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+$C.@BackButton {}

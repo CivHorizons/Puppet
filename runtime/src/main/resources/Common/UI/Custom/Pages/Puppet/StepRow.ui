@@ -1,0 +1,44 @@
+// One step of a scenario: what it did, how long it took, and why it failed
+Group {
+  LayoutMode: Left;
+  Padding: (Full: 3);
+
+  Group {
+    Anchor: (Width: 22);
+    LayoutMode: Left;
+
+    Label #Ok {
+      Style: (RenderBold: true, TextColor: #6fd36f);
+      Visible: false;
+    }
+
+    Label #Bad {
+      Style: (RenderBold: true, TextColor: #ff6b6b);
+      Visible: false;
+    }
+
+    Label #Now {
+      Style: (RenderBold: true, TextColor: #ffcc66);
+      Visible: false;
+    }
+  }
+
+  Group {
+    LayoutMode: Top;
+    FlexWeight: 1;
+
+    Label #Text {
+      Style: (Wrap: true);
+    }
+
+    Label #Failure {
+      Style: (TextColor: #ff6b6b, Wrap: true);
+      Visible: false;
+    }
+  }
+
+  Label #Time {
+    Anchor: (Width: 70, Left: 8);
+    Style: (TextColor: #ffffff(0.5), HorizontalAlignment: End);
+  }
+}

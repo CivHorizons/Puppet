@@ -1,0 +1,53 @@
+// One scenario. One of the state labels is shown; the selected row has its marker shown.
+Button #Button {
+  Padding: (Full: 5);
+  LayoutMode: Left;
+  Style: (
+    Hovered: (
+      Background: #000000(0.2),
+    )
+  );
+
+  Group #Marker {
+    Anchor: (Width: 3, Right: 8);
+    Background: #ffcc66;
+    Visible: false;
+  }
+
+  Group {
+    Anchor: (Width: 64, Right: 8);
+    LayoutMode: Left;
+
+    Label #Passed {
+      Style: (RenderBold: true, TextColor: #6fd36f);
+      Visible: false;
+    }
+
+    Label #Failed {
+      Style: (RenderBold: true, TextColor: #ff6b6b);
+      Visible: false;
+    }
+
+    Label #Running {
+      Style: (RenderBold: true, TextColor: #ffcc66);
+      Visible: false;
+    }
+
+    Label #Idle {
+      Style: (TextColor: #ffffff(0.4));
+    }
+  }
+
+  Group {
+    LayoutMode: Top;
+    FlexWeight: 1;
+
+    Label #Name {
+      Style: (Wrap: true);
+    }
+
+    Label #Detail {
+      Style: (TextColor: #ffffff(0.5), RenderItalics: true, Wrap: true);
+    }
+  }
+}

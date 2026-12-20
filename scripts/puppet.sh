@@ -4,6 +4,7 @@
 #   puppet.sh scenarios                     list the scenarios
 #   puppet.sh run-all                       run every scenario (exit 1 if any fail)
 #   puppet.sh run <name> [<name>...]        run some scenarios
+#   puppet.sh cancel                        stop the scenarios running now
 #   puppet.sh list                          puppets online
 #   puppet.sh spawn <name> [world x y z]    connect a puppet, optionally somewhere
 #   puppet.sh remove <name>                 disconnect it
@@ -47,6 +48,7 @@ case "$cmd" in
         for name in "$@"; do query+="&name=$(encode "$name")"; done
         call POST "/scenarios/run?${query#&}" --max-time 900
         ;;
+    cancel) call POST /scenarios/cancel ;;
     list) call GET /puppets ;;
     spawn)
         name=$1
@@ -61,5 +63,5 @@ case "$cmd" in
     events) call GET "/puppets/$(encode "$1")/events" ;;
     page) call GET "/puppets/$(encode "$1")/page" ;;
     click) call POST "/puppets/$(encode "$1")/click?selector=$(encode "$2")" --data-binary "${3:-}" ;;
-    *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
