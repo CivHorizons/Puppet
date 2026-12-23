@@ -11,7 +11,7 @@
     "IncludesAssetPack": true,
     "Description": "Puppet players and scenario tests for testing plugins on a local dev server. Never install on a real server.",
     "Website": "",
-    "ServerVersion": ">=0.8.2",
+    "ServerVersion": ">=0.8.3",
     "Dependencies": {},
     "OptionalDependencies": {},
     "DisabledByDefault": false

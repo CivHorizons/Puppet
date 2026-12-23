@@ -10,7 +10,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.hypixel.hytale:Server:0.8.2")
+    compileOnly("com.hypixel.hytale:Server:0.8.3")
     // Only for @Testable, which tells IDEs that suites run as tests; the server never needs it
     compileOnly("org.junit.platform:junit-platform-commons:1.11.4")
 }
