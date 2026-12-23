@@ -1,16 +1,7 @@
 pluginManagement {
-    // TODO: Remove this once Detekt 2.0.0-alpha.2 is available
-    resolutionStrategy {
-        eachPlugin {
-            if (requested.id.id == "dev.detekt") {
-                useModule("dev.detekt:detekt-gradle-plugin:${requested.version}")
-            }
-        }
-    }
     repositories {
         gradlePluginPortal()
         mavenCentral()
-        maven("https://central.sonatype.com/repository/maven-snapshots/")
     }
 }
 
