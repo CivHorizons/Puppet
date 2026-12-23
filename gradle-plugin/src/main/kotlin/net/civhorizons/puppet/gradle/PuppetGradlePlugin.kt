@@ -78,14 +78,12 @@ class PuppetGradlePlugin : Plugin<Project> {
     override fun apply(project: Project) {
         project.pluginManager.apply(JavaPlugin::class.java)
         val extension = project.extensions.create("puppet", PuppetExtension::class.java)
-        val own = ownCoordinates()
-        val group = own.getProperty("group")
-        extension.version.convention(own.getProperty("version"))
+        extension.version.convention(ownVersion())
         extension.port.convention(System.getenv(PORT_VARIABLE)?.toIntOrNull() ?: DEFAULT_PORT)
         extension.parallel.convention(
             project.providers.gradleProperty("puppet.parallel").map { it.toInt() }.orElse(1),
         )
-        val coordinates = extension.version.map { "$group:$NAME:$it" }
+        val coordinates = extension.version.map { "$GROUP:$NAME:$it" }
 
         val sourceSets = project.extensions.getByType(SourceSetContainer::class.java)
         val main = sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME)
@@ -109,7 +107,7 @@ class PuppetGradlePlugin : Plugin<Project> {
 
         failOnShadowedSteps(project)
         markScenariosAsTests(project, scenario)
-        registerScenarioTest(project, extension, scenario, main, group)
+        registerScenarioTest(project, extension, scenario, main)
 
         val plan = ServerPlan()
         project.pluginManager.withPlugin(HYTALE_TOOLS) {
@@ -193,10 +191,9 @@ class PuppetGradlePlugin : Plugin<Project> {
         extension: PuppetExtension,
         scenario: SourceSet,
         main: SourceSet,
-        group: String,
     ) {
         val engine = project.configurations.create("puppetJunit") { it.isCanBeConsumed = false }
-        project.dependencies.addProvider(engine.name, extension.version.map { "$group:$ENGINE_NAME:$it" })
+        project.dependencies.addProvider(engine.name, extension.version.map { "$GROUP:$ENGINE_NAME:$it" })
         project.dependencies.add(engine.name, "org.junit.platform:junit-platform-launcher:$JUNIT_PLATFORM")
         project.tasks.register(SCENARIO_TEST, Test::class.java) { task ->
             task.group = "verification"
@@ -332,10 +329,10 @@ class PuppetGradlePlugin : Plugin<Project> {
             }
         }.files
 
-    private fun ownCoordinates(): Properties {
-        val resource = javaClass.getResourceAsStream("/puppet-gradle-plugin.properties")
-            ?: error("The Puppet Gradle plugin doesn't know its version")
-        return resource.use { Properties().apply { load(it) } }
+    private fun ownVersion(): String {
+        val properties = Properties()
+        javaClass.getResourceAsStream("/puppet-gradle-plugin.properties")?.use(properties::load)
+        return properties.getProperty("version") ?: error("The Puppet Gradle plugin doesn't know its version")
     }
 
     /**
@@ -353,6 +350,7 @@ class PuppetGradlePlugin : Plugin<Project> {
     }
 
     private companion object {
+        const val GROUP = "net.civhorizons"
         const val NAME = "puppet"
         const val ENGINE_NAME = "puppet-junit"
         const val JUNIT_PLATFORM = "1.11.4"

@@ -4,9 +4,21 @@ plugins {
 }
 
 subprojects {
-    if (version == Project.DEFAULT_VERSION) version = property("pluginVersion") as String
+    version = property("pluginVersion") as String
 
     repositories {
         mavenCentral()
+    }
+
+    plugins.withId("maven-publish") {
+        configure<PublishingExtension> {
+            repositories {
+                maven("https://maven.pkg.github.com/civhorizons/puppet") {
+                    name = "GitHubPackages"
+                    // GitHubPackagesUsername and GitHubPackagesPassword, from Gradle properties
+                    credentials(PasswordCredentials::class)
+                }
+            }
+        }
     }
 }

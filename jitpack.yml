@@ -1,5 +1,0 @@
-jdk:
-  - openjdk25
-# The modules must be published under the names that JitPack serves them by, since the Gradle plugin looks for the others
-install:
-  - ./gradlew publishToMavenLocal "-Pgroup=$GROUP.$ARTIFACT" "-Pversion=$VERSION"

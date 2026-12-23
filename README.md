@@ -21,8 +21,16 @@ Puppet is for development only. Never install it on a real server.
 ## Setting up
 
 Puppet comes as a Gradle plugin that works with [hytale-tools](https://github.com/AzureDoom/hytale-tools)'
-`runServer`. It is published on [JitPack](https://jitpack.io), which doesn't list Gradle plugins by id, so tell Gradle
-where to find it:
+`runServer`. It is published on GitHub Packages, which needs a login even for public packages. Create a
+[classic personal access token](https://github.com/settings/tokens/new?scopes=read:packages) with the
+`read:packages` scope, and put it in the `gradle.properties` of your Gradle home (`~/.gradle`):
+
+```properties
+GitHubPackagesUsername=your-github-name
+GitHubPackagesPassword=your-token
+```
+
+Then tell Gradle where to find Puppet:
 
 ```kotlin
 // settings.gradle.kts
@@ -30,13 +38,9 @@ pluginManagement {
     repositories {
         gradlePluginPortal()
         mavenCentral()
-        maven("https://jitpack.io")
-    }
-    resolutionStrategy {
-        eachPlugin {
-            if (requested.id.id == "net.civhorizons.puppet") {
-                useModule("com.github.CivHorizons.Puppet:gradle-plugin:${requested.version}")
-            }
+        maven("https://maven.pkg.github.com/civhorizons/puppet") {
+            name = "GitHubPackages"
+            credentials(PasswordCredentials::class)
         }
     }
 }
@@ -47,12 +51,15 @@ pluginManagement {
 plugins {
     kotlin("jvm") version "2.3.0"
     id("com.azuredoom.hytale-tools") version "1.0.54"
-    id("net.civhorizons.puppet") version "v0.1.0"
+    id("net.civhorizons.puppet") version "0.1.0"
 }
 
 repositories {
     mavenCentral()
-    maven("https://jitpack.io")
+    maven("https://maven.pkg.github.com/civhorizons/puppet") {
+        name = "GitHubPackages"
+        credentials(PasswordCredentials::class)
+    }
 }
 
 puppet {
@@ -257,7 +264,8 @@ The server listens on `127.0.0.1:7790` (`puppet { port = ... }`, or the `PUPPET_
 Puppet follows Gitflow: work goes on feature branches from `develop`, and `main` holds the releases. `pluginVersion` in
 `gradle.properties` is the only place to set the version. On `develop` it is the next release with `-SNAPSHOT` appended.
 
-1. Check that JitPack can build `develop`, by using `develop-SNAPSHOT` as the version in another project.
-2. Branch `release/X.Y.Z` from `develop` and set the version to `X.Y.Z`, here and in the setup steps above.
-3. Merge the release branch into `main`, tag the merge commit `vX.Y.Z`, and push `main` and the tag.
-4. Merge the release branch back into `develop`, then set the next `-SNAPSHOT` version there.
+Every push to `develop` publishes that snapshot, and every `v` tag publishes a release, through the Publish workflow.
+
+1. Branch `release/X.Y.Z` from `develop` and set the version to `X.Y.Z`, here and in the setup steps above.
+2. Merge the release branch into `main`, tag the merge commit `vX.Y.Z`, and push `main` and the tag.
+3. Merge the release branch back into `develop`, then set the next `-SNAPSHOT` version there.

@@ -38,7 +38,7 @@ kotlin {
 }
 
 tasks.processResources {
-    val coordinates = mapOf("group" to project.group.toString(), "version" to project.version.toString())
-    inputs.properties(coordinates)
-    filesMatching("puppet-gradle-plugin.properties") { expand(coordinates) }
+    val version = project.version.toString()
+    inputs.property("version", version)
+    filesMatching("puppet-gradle-plugin.properties") { expand("version" to version) }
 }
