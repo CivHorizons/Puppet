@@ -2,6 +2,7 @@
 plugins {
     kotlin("jvm")
     id("dev.detekt")
+    `maven-publish`
 }
 
 dependencies {
@@ -10,4 +11,14 @@ dependencies {
 
 kotlin {
     jvmToolchain(25)
+}
+
+java {
+    withSourcesJar()
+}
+
+publishing {
+    publications {
+        register<MavenPublication>("maven") { from(components["java"]) }
+    }
 }

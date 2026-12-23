@@ -21,14 +21,25 @@ Puppet is for development only. Never install it on a real server.
 ## Setting up
 
 Puppet comes as a Gradle plugin that works with [hytale-tools](https://github.com/AzureDoom/hytale-tools)'
-`runServer`. Until it is published, include this repository's build next to your plugin's, as `example/` does:
+`runServer`. It is published on [JitPack](https://jitpack.io), which doesn't list Gradle plugins by id, so tell Gradle
+where to find it:
 
 ```kotlin
 // settings.gradle.kts
 pluginManagement {
-    includeBuild("../Puppet")
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+        maven("https://jitpack.io")
+    }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "net.civhorizons.puppet") {
+                useModule("com.github.CivHorizons.Puppet:gradle-plugin:${requested.version}")
+            }
+        }
+    }
 }
-includeBuild("../Puppet")
 ```
 
 ```kotlin
@@ -36,7 +47,12 @@ includeBuild("../Puppet")
 plugins {
     kotlin("jvm") version "2.3.0"
     id("com.azuredoom.hytale-tools") version "1.0.54"
-    id("net.civhorizons.puppet")
+    id("net.civhorizons.puppet") version "v0.1.0"
+}
+
+repositories {
+    mavenCentral()
+    maven("https://jitpack.io")
 }
 
 puppet {
@@ -235,3 +251,13 @@ The server listens on `127.0.0.1:7790` (`puppet { port = ... }`, or the `PUPPET_
 | `junit-engine/` | The JUnit Platform engine behind `scenarioTest` |
 | `scripts/puppet.sh` | The command line, which needs only bash and curl |
 | `example/` | A minimal plugin with scenarios |
+
+## Releasing
+
+Puppet follows Gitflow: work goes on feature branches from `develop`, and `main` holds the releases. `pluginVersion` in
+`gradle.properties` is the only place to set the version. On `develop` it is the next release with `-SNAPSHOT` appended.
+
+1. Check that JitPack can build `develop`, by using `develop-SNAPSHOT` as the version in another project.
+2. Branch `release/X.Y.Z` from `develop` and set the version to `X.Y.Z`, here and in the setup steps above.
+3. Merge the release branch into `main`, tag the merge commit `vX.Y.Z`, and push `main` and the tag.
+4. Merge the release branch back into `develop`, then set the next `-SNAPSHOT` version there.

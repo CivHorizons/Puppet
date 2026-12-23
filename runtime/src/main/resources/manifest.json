@@ -1,7 +1,7 @@
 {
     "Group": "CivHorizons",
     "Name": "Puppet",
-    "Version": "1.0-SNAPSHOT",
+    "Version": "${version}",
     "Authors": [
         {
             "Name": "SoundTech"

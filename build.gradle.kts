@@ -4,6 +4,8 @@ plugins {
 }
 
 subprojects {
+    if (version == Project.DEFAULT_VERSION) version = property("pluginVersion") as String
+
     repositories {
         mavenCentral()
     }

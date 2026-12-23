@@ -3,6 +3,7 @@
 plugins {
     kotlin("jvm")
     id("dev.detekt")
+    `maven-publish`
 }
 
 repositories {
@@ -17,4 +18,20 @@ dependencies {
 
 kotlin {
     jvmToolchain(25)
+}
+
+java {
+    withSourcesJar()
+}
+
+publishing {
+    publications {
+        register<MavenPublication>("maven") { from(components["java"]) }
+    }
+}
+
+tasks.processResources {
+    val pluginVersion = providers.gradleProperty("pluginVersion").get()
+    inputs.property("version", pluginVersion)
+    filesMatching("manifest.json") { expand("version" to pluginVersion) }
 }
