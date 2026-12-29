@@ -123,6 +123,10 @@ and it gets a fresh UUID, so nothing carries over from earlier runs. What a pupp
 | Inventory | `hold`, `give`, `count`, `clearInventory`, `expectCarrying` |
 | Moving | `walk`, `teleport`, `rejoin`, `attack` |
 | Chat | `say`, `command`, `expectChat` (by translation key), `expectChatText`, `expectNoChat`, `expectNoChatText` |
+| Notifications | `expectNotification` (by translation key), `expectNotificationText`, `expectNoNotification`, `notifications` |
+| Titles | `expectTitle` (by translation key), `expectTitleText`, `expectNoTitle` |
+| HUDs | `expectHud`, `expectNoHud`, `hud` |
+| Map | `expectMarker`, `expectNoMarker`, `markers`, `expectMapUpdate` |
 | Pages | `click`, `closePage`, `expectPage`, `expectNoPage`, `page` |
 
 ### Positions
@@ -153,6 +157,28 @@ val page = owner.expectPage("SurveillanceTabPage")
 page.expectText("#BlockList[0] #Name", "Front Gate")
 page.expectShown("#RenameSection", shown = false)
 owner.click(page.selectorFor(group.uuid.toString(), "#SidebarGroupList["))
+```
+
+### HUDs, notifications and the map
+
+`expectHud` returns a `HudView` of one of the puppet's custom HUDs, by its key. It reads and checks like a `PageView`:
+
+```kotlin
+val hud = owner.expectHud("MyPlugin:Status")
+hud.expectText("#Mode", "Fortify")
+hud.expectShown("#Warning", shown = false)
+owner.expectNoHud("MyPlugin:Progress")
+```
+
+A notification's event has its style, its second line and its tag. The game shows only the latest notification of each
+tag, so sending the same tag again doesn't fill the screen.
+
+Markers are the ones on both the map and the compass. Other players are `Player-<uuid>`:
+
+```kotlin
+owner.expectMarker("Player-${member.uuid}")
+owner.expectNoMarker("Player-${stranger.uuid}")
+owner.expectMapUpdate(BLOCK)   // the map over this block was drawn again
 ```
 
 ### Your plugin's own steps
@@ -241,7 +267,7 @@ override fun afterRun(results: List<ScenarioResult>) {}
 
 ## Driving puppets by hand
 
-`puppet.sh spawn`, `do`, `say`, `events`, `page` and `click` control puppets outside scenarios, to poke at a feature
+`puppet.sh spawn`, `do`, `say`, `events`, `page`, `huds`, `map` and `click` control puppets outside scenarios, to poke at a feature
 while you build it. In the game, `/puppet` opens a page that does the same.
 
 ## The control endpoint

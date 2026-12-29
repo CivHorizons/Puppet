@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit
  * - `POST /puppets/{name}/remove`
  * - `POST /puppets/{name}/command` with the command as the body, `POST /puppets/{name}/say` with text
  * - `GET  /puppets/{name}/events`: everything the puppet was sent, oldest first
+ * - `GET  /puppets/{name}/huds` and `GET /puppets/{name}/map`: what its HUDs and map show
  * - `GET  /puppets/{name}/page`, `POST /puppets/{name}/click?selector=...` with the value as the body
  */
 @Suppress("TooManyFunctions")
@@ -275,6 +276,8 @@ class ControlServer(
             "POST say" -> Reply(body = "Said $body\n").also { puppet.say(body) }
             "GET events" -> Reply(body = puppet.events.joinToString("\n") + "\n")
             "GET page" -> Reply(body = describePage(puppet))
+            "GET huds" -> Reply(body = describeHuds(puppet))
+            "GET map" -> Reply(body = describeMap(puppet))
             "POST click" -> click(puppet, query.first("selector"), body)
             else -> Reply(STATUS_NOT_FOUND, "Unknown puppet action $method $action\n")
         }
@@ -290,8 +293,26 @@ class ControlServer(
         val page = puppet.page ?: return "No page open\n"
         return buildString {
             appendLine(page.key ?: "?")
-            page.values.forEach { (selector, value) -> appendLine("$selector = $value") }
+            page.snapshot().forEach { (selector, value) -> appendLine("$selector = $value") }
             page.bindings.forEach { (selector, data) -> appendLine("click $selector -> $data") }
+        }
+    }
+
+    private fun describeHuds(puppet: Puppet): String {
+        val huds = puppet.huds.values.ifEmpty { return "No HUDs\n" }
+        return buildString {
+            huds.forEach { hud ->
+                appendLine(hud.key)
+                hud.snapshot().forEach { (selector, value) -> appendLine("  $selector = $value") }
+            }
+        }
+    }
+
+    private fun describeMap(puppet: Puppet): String = buildString {
+        appendLine("${puppet.map.chunkCount} chunks drawn")
+        puppet.map.markers.values.forEach { marker ->
+            val at = marker.position
+            appendLine("%s \"%s\" at %.1f, %.1f, %.1f".format(marker.id, marker.name, at.x, at.y, at.z))
         }
     }
 

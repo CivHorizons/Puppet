@@ -1,30 +1,34 @@
 package net.civhorizons.puppet.player
 
-import com.hypixel.hytale.codec.ExtraInfo
 import com.hypixel.hytale.component.Ref
 import com.hypixel.hytale.component.Store
 import com.hypixel.hytale.math.vector.Rotation3f
 import com.hypixel.hytale.protocol.BlockPosition
 import com.hypixel.hytale.protocol.BlockRotation
 import com.hypixel.hytale.protocol.CachedPacket
+import com.hypixel.hytale.protocol.FormattedMessage
 import com.hypixel.hytale.protocol.InteractionType
 import com.hypixel.hytale.protocol.Position
 import com.hypixel.hytale.protocol.TeleportAck
 import com.hypixel.hytale.protocol.ToClientPacket
 import com.hypixel.hytale.protocol.ToServerPacket
 import com.hypixel.hytale.protocol.packets.interface_.ChatMessage
+import com.hypixel.hytale.protocol.packets.interface_.CustomHud
 import com.hypixel.hytale.protocol.packets.interface_.CustomPage
 import com.hypixel.hytale.protocol.packets.interface_.CustomPageEvent
 import com.hypixel.hytale.protocol.packets.interface_.CustomPageEventType
-import com.hypixel.hytale.protocol.packets.interface_.CustomUICommandType
+import com.hypixel.hytale.protocol.packets.interface_.HideEventTitle
+import com.hypixel.hytale.protocol.packets.interface_.Notification
 import com.hypixel.hytale.protocol.packets.interface_.Page
 import com.hypixel.hytale.protocol.packets.interface_.ServerMessage
 import com.hypixel.hytale.protocol.packets.interface_.SetPage
+import com.hypixel.hytale.protocol.packets.interface_.ShowEventTitle
 import com.hypixel.hytale.protocol.packets.player.ClientMovement
 import com.hypixel.hytale.protocol.packets.player.ClientReady
 import com.hypixel.hytale.protocol.packets.player.ClientTeleport
 import com.hypixel.hytale.protocol.packets.player.JoinWorld
-import com.hypixel.hytale.server.core.Message
+import com.hypixel.hytale.protocol.packets.worldmap.ClearWorldMap
+import com.hypixel.hytale.protocol.packets.worldmap.UpdateWorldMap
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType
 import com.hypixel.hytale.server.core.command.system.CommandManager
 import com.hypixel.hytale.server.core.entity.InteractionContext
@@ -48,7 +52,6 @@ import com.hypixel.hytale.server.core.universe.world.storage.ChunkGrid
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore
 import com.hypixel.hytale.server.core.util.MessageUtil
 import net.civhorizons.puppet.PuppetPlugin
-import org.bson.BsonBoolean
 import org.bson.BsonDocument
 import org.bson.BsonString
 import org.joml.Vector3d
@@ -56,6 +59,7 @@ import org.joml.Vector3i
 import java.lang.foreign.MemorySegment
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -66,7 +70,7 @@ import kotlin.math.sqrt
  * joins a world, acknowledges teleports, and sends movement, chat and page clicks as packets. Block actions run the
  * server's own break, place and use code as the player.
  *
- * Everything the server sends it is recorded in [events] and [page] for tests to read.
+ * What the server sends it is recorded in [events], [page], [huds] and [map] for tests to read.
  */
 @Suppress("TooManyFunctions")
 class Puppet internal constructor(val name: String, val uuid: UUID, private val onClosed: (Puppet) -> Unit) {
@@ -95,6 +99,16 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
     var page: PuppetPage? = null
         private set
 
+    private val shownHuds = ConcurrentHashMap<String, PuppetHud>()
+
+    /**
+     * The custom HUDs on the puppet's screen, by key. They stay when it changes worlds: the server doesn't send them
+     * again, and what a real client does then isn't known.
+     */
+    val huds: Map<String, PuppetHud> get() = shownHuds.toMap()
+
+    val map = PuppetMap()
+
     private var walking: ScheduledFuture<*>? = null
 
     val events: List<PuppetEvent> get() = synchronized(recorded) { recorded.toList() }
@@ -105,6 +119,7 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
 
     // --- What the server sends ---
 
+    @Suppress("CyclomaticComplexMethod") // One branch per packet
     private fun receive(sent: ToClientPacket) {
         when (val packet = decode(sent)) {
             is JoinWorld -> network.execute {
@@ -124,8 +139,24 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
             is ServerMessage -> record(
                 PuppetEvent.Kind.CHAT,
                 packet.message.messageId,
-                MessageUtil.formatMessageToPlainString(packet.message).orEmpty(),
+                plain(packet.message).orEmpty(),
             )
+            is Notification -> record(
+                PuppetEvent(
+                    System.currentTimeMillis(), PuppetEvent.Kind.NOTIFICATION, packet.message?.messageId,
+                    plain(packet.message).orEmpty(), plain(packet.secondaryMessage), packet.tag, packet.style.name,
+                ),
+            )
+            is ShowEventTitle -> record(
+                PuppetEvent(
+                    System.currentTimeMillis(), PuppetEvent.Kind.TITLE_SHOWN, packet.primaryTitle?.messageId,
+                    plain(packet.primaryTitle).orEmpty(), plain(packet.secondaryTitle), style = packet.style.name,
+                ),
+            )
+            is HideEventTitle -> record(PuppetEvent.Kind.TITLE_HIDDEN, null, "")
+            is CustomHud -> receiveHud(packet)
+            is UpdateWorldMap -> map.update(packet)
+            is ClearWorldMap -> map.clear()
             // The server ignores page clicks until the client has acknowledged every page update it sent
             is CustomPage -> {
                 receivePage(packet)
@@ -160,47 +191,45 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
     private fun receivePage(packet: CustomPage) {
         val current = page
         val target = current?.takeUnless { packet.clear || it.key != packet.key } ?: PuppetPage(packet.key)
-        packet.commands.orEmpty().forEach { command ->
-            val selector = command.selector ?: return@forEach
-            when (command.type) {
-                CustomUICommandType.Set -> target.values[selector] = decodeValue(command.data)
-                // Emptying a list removes what was set and bound on its rows, such as "#List[0] #Name.Text"
-                CustomUICommandType.Clear -> {
-                    val inside = { key: String -> key.startsWith("$selector[") }
-                    target.values.keys.removeIf(inside)
-                    target.bindings.keys.removeIf(inside)
-                }
-                else -> Unit
-            }
-        }
+        target.apply(packet.commands)
         packet.eventBindings.orEmpty().forEach { binding ->
-            binding.selector?.let { target.bindings[it] = binding.data ?: "{}" }
+            binding.selector?.let { target.bind(it, binding.data ?: "{}") }
         }
         page = target
         val kind = if (packet.isInitial) PuppetEvent.Kind.PAGE_OPENED else PuppetEvent.Kind.PAGE_UPDATED
         record(kind, packet.key, target.text("#PageTitle") ?: "")
     }
 
-    // A set value is wrapped as {"0": value}; messages are rendered to English text
-    private fun decodeValue(data: String?): String {
-        val value = data?.let { runCatching { BsonDocument.parse(it)["0"] }.getOrNull() }
-        return when {
-            value == null -> data.orEmpty()
-            value is BsonString -> value.value
-            value is BsonBoolean -> value.value.toString()
-            value.isInt32 || value.isInt64 -> value.asNumber().longValue().toString()
-            value.isNumber -> value.asNumber().doubleValue().toString()
-            value.isDocument -> runCatching {
-                val message = Message.CODEC.decode(value, ExtraInfo.THREAD_LOCAL.get())
-                MessageUtil.formatMessageToPlainString(message.formattedMessage)
-            }.getOrNull() ?: value.toString()
-            else -> value.toString()
+    private fun receiveHud(packet: CustomHud) {
+        val key = packet.hudId
+        if (packet.clear) {
+            // The server takes a HUD away by clearing it and putting nothing back
+            if (packet.commands.isNullOrEmpty()) {
+                if (shownHuds.remove(key) != null) record(PuppetEvent.Kind.HUD_REMOVED, key, "")
+                return
+            }
+            shownHuds[key] = PuppetHud(key).also { it.apply(packet.commands) }
+            record(PuppetEvent.Kind.HUD_SHOWN, key, "")
+            return
+        }
+        val hud = shownHuds[key]
+        if (hud == null) {
+            // A real client can disconnect over this
+            PuppetPlugin.LOGGER.atWarning()
+                .log("Puppet %s was sent an update to HUD %s, which it isn't shown", name, key)
+        } else {
+            hud.apply(packet.commands)
         }
     }
 
-    private fun record(kind: PuppetEvent.Kind, key: String?, text: String) {
+    private fun plain(message: FormattedMessage?): String? = message?.let(MessageUtil::formatMessageToPlainString)
+
+    private fun record(kind: PuppetEvent.Kind, key: String?, text: String) =
+        record(PuppetEvent(System.currentTimeMillis(), kind, key, text))
+
+    private fun record(event: PuppetEvent) {
         synchronized(recorded) {
-            recorded.addLast(PuppetEvent(System.currentTimeMillis(), kind, key, text))
+            recorded.addLast(event)
             while (recorded.size > MAX_EVENTS) recorded.removeFirst()
         }
     }
@@ -466,6 +495,12 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
             ServerMessage::class.java,
             CustomPage::class.java,
             SetPage::class.java,
+            Notification::class.java,
+            ShowEventTitle::class.java,
+            HideEventTitle::class.java,
+            CustomHud::class.java,
+            UpdateWorldMap::class.java,
+            ClearWorldMap::class.java,
         )
         const val MAX_EVENTS = 500
         const val READY_DELAY_MS = 250L

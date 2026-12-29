@@ -68,7 +68,8 @@ internal class PuppetScenarioContext(
 
     // Expectations look at what arrived since the last action began
     @Volatile
-    private var lastAction = 0L
+    internal var lastAction = 0L
+        private set
 
     override fun <T> action(description: String, block: () -> T): T {
         lastAction = System.currentTimeMillis()
@@ -282,11 +283,17 @@ internal class PuppetScenarioContext(
             appendLine("    no page open")
         } else {
             appendLine("    page ${page.key}")
-            page.values.entries.take(SNAPSHOT_LINES).forEach { (selector, value) ->
+            page.snapshot().entries.take(SNAPSHOT_LINES).forEach { (selector, value) ->
                 appendLine("      $selector = $value")
             }
             if (page.bindings.isNotEmpty()) {
                 appendLine("      clickable: ${page.bindings.keys.take(SNAPSHOT_LINES).joinToString()}")
+            }
+        }
+        puppet.huds.values.forEach { hud ->
+            appendLine("    HUD ${hud.key}")
+            hud.snapshot().entries.take(SNAPSHOT_LINES).forEach { (selector, value) ->
+                appendLine("      $selector = $value")
             }
         }
         val events = puppet.events.takeLast(SNAPSHOT_LINES)

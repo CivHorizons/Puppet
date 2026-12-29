@@ -19,6 +19,8 @@
 #   puppet.sh say <name> <text...>          chat as the puppet
 #   puppet.sh events <name>                 what the puppet was sent
 #   puppet.sh page <name>                   the page it has open: values set and what can be clicked
+#   puppet.sh huds <name>                   the custom HUDs on its screen, and the values set on them
+#   puppet.sh map <name>                    the markers on its map, and how much of the map is drawn
 #   puppet.sh click <name> <selector> [value]  click on its page, filling any captured value
 #
 # Needs only bash and curl 7.87 or later. The server listens on 127.0.0.1:${PUPPET_PORT:-7790}. Results of the last
@@ -57,7 +59,7 @@ run_query() {
     done
 }
 
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 cmd=${1:-}
 shift || true
@@ -87,6 +89,8 @@ case "$cmd" in
     say) name=$1; shift; call POST "/puppets/$name/say" --data-binary "$*" ;;
     events) call GET "/puppets/$1/events" ;;
     page) call GET "/puppets/$1/page" ;;
+    huds) call GET "/puppets/$1/huds" ;;
+    map) call GET "/puppets/$1/map" ;;
     click) call POST "/puppets/$1/click" --url-query "selector=$2" --data-binary "${3:-}" ;;
     *) usage ;;
 esac

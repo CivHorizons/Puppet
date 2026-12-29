@@ -5,6 +5,7 @@ import com.hypixel.hytale.server.core.universe.Universe
 import com.hypixel.hytale.server.core.universe.world.World
 import net.civhorizons.puppet.player.Puppet
 import net.civhorizons.puppet.player.PuppetEvent
+import net.civhorizons.puppet.player.PuppetMarker
 import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -43,6 +44,13 @@ class Actor internal constructor(
     val events: List<PuppetEvent> get() = puppet.events
 
     val chat: List<PuppetEvent> get() = puppet.chat
+
+    val notifications: List<PuppetEvent> get() = events.filter { it.kind == PuppetEvent.Kind.NOTIFICATION }
+
+    /**
+     * The markers on the puppet's map and compass, by id. Another player's is `Player-<uuid>`.
+     */
+    val markers: Map<String, PuppetMarker> get() = puppet.map.markers
 
     // --- Blocks ---
 
@@ -232,6 +240,125 @@ class Actor internal constructor(
             val event = scenario.awaitEvent(puppet, during) { it.kind == PuppetEvent.Kind.CHAT && text in it.text }
             if (event != null) scenario.fail("$name was told: ${event.text}")
         }
+
+    // --- Notifications and titles ---
+
+    /**
+     * Wait until the puppet is sent a notification with translation [key], within [within].
+     */
+    fun expectNotification(key: String, within: Duration = 2.seconds): PuppetEvent =
+        scenario.expect("$name is notified $key") {
+            awaitNotification(within) { it.key == key }
+                ?: scenario.fail("$name wasn't notified $key. Last notifications: ${notifications.takeLast(LAST)}")
+        }
+
+    /**
+     * Check that the puppet is not sent notification [key] during [during].
+     */
+    fun expectNoNotification(key: String, during: Duration = 1.seconds) =
+        scenario.expect("$name isn't notified $key") {
+            val event = awaitNotification(during) { it.key == key }
+            if (event != null) scenario.fail("$name was notified: ${event.text}")
+        }
+
+    /**
+     * Wait until the puppet is sent a notification with [text] in either of its lines, within [within].
+     */
+    fun expectNotificationText(text: String, within: Duration = 2.seconds): PuppetEvent =
+        scenario.expect("$name is notified \"$text\"") {
+            awaitNotification(within) { it.shows(text) }
+                ?: scenario.fail("$name wasn't notified \"$text\". Last: ${notifications.takeLast(LAST)}")
+        }
+
+    /**
+     * Wait until the puppet is shown a title with translation [key], within [within].
+     */
+    fun expectTitle(key: String, within: Duration = 2.seconds): PuppetEvent =
+        scenario.expect("$name is shown title $key") {
+            awaitTitle(within) { it.key == key } ?: scenario.fail("$name wasn't shown title $key. $lastEvents")
+        }
+
+    /**
+     * Check that the puppet is not shown title [key] during [during].
+     */
+    fun expectNoTitle(key: String, during: Duration = 1.seconds) = scenario.expect("$name isn't shown title $key") {
+        val event = awaitTitle(during) { it.key == key }
+        if (event != null) scenario.fail("$name was shown: ${event.text}")
+    }
+
+    /**
+     * Wait until the puppet is shown a title with [text] in either of its lines, within [within].
+     */
+    fun expectTitleText(text: String, within: Duration = 2.seconds): PuppetEvent =
+        scenario.expect("$name is shown title \"$text\"") {
+            awaitTitle(within) { it.shows(text) } ?: scenario.fail("$name wasn't shown title \"$text\". $lastEvents")
+        }
+
+    private fun awaitNotification(within: Duration, match: (PuppetEvent) -> Boolean) =
+        scenario.awaitEvent(puppet, within) { it.kind == PuppetEvent.Kind.NOTIFICATION && match(it) }
+
+    private fun awaitTitle(within: Duration, match: (PuppetEvent) -> Boolean) =
+        scenario.awaitEvent(puppet, within) { it.kind == PuppetEvent.Kind.TITLE_SHOWN && match(it) }
+
+    private fun PuppetEvent.shows(part: String) = part in text || secondary?.contains(part) == true
+
+    private val lastEvents get() = "Last events: ${events.takeLast(LAST)}"
+
+    // --- HUDs ---
+
+    /**
+     * The custom HUD with [key], shown or not.
+     */
+    fun hud(key: String): HudView = HudView(this, scenario, key)
+
+    /**
+     * Wait until the HUD with [key] is on the puppet's screen.
+     */
+    fun expectHud(key: String, within: Duration = 2.seconds): HudView {
+        val hud = hud(key)
+        scenario.eventually("$name has HUD $key", within, { "It has ${puppet.huds.keys}" }) { hud.isShown }
+        return hud
+    }
+
+    /**
+     * Wait until the HUD with [key] is off the puppet's screen.
+     */
+    fun expectNoHud(key: String, within: Duration = 2.seconds) =
+        scenario.eventually("$name has no HUD $key", within, { "It is still shown" }) { !hud(key).isShown }
+
+    // --- The map ---
+
+    /**
+     * Wait until the marker with [id] is on the puppet's map.
+     */
+    fun expectMarker(id: String, within: Duration = 2.seconds): PuppetMarker {
+        var found: PuppetMarker? = null
+        scenario.eventually("$name's map shows $id", within, { "It shows ${markers.keys}" }) {
+            found = markers[id]
+            found != null
+        }
+        return checkNotNull(found)
+    }
+
+    /**
+     * Wait until the marker with [id] is off the puppet's map.
+     */
+    fun expectNoMarker(id: String, within: Duration = 2.seconds) =
+        scenario.eventually("$name's map doesn't show $id", within, { "It does" }) { id !in markers }
+
+    /**
+     * Wait until the puppet is sent a new picture of the part of the map over [at], as it is when blocks there change.
+     */
+    fun expectMapUpdate(at: Pos, within: Duration = 10.seconds) {
+        val target = scenario.at(at)
+        val since = scenario.lastAction
+        var drawn: Long? = null
+        val explain = { if (drawn == null) "It has no picture there" else "Its picture is from before" }
+        scenario.eventually("$name's map is redrawn over $at", within, explain) {
+            drawn = puppet.map.pictureAt(target.x, target.z)
+            (drawn ?: 0L) >= since
+        }
+    }
 
     // --- Pages ---
 

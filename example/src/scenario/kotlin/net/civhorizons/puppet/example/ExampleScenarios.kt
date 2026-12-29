@@ -9,5 +9,6 @@ import net.civhorizons.puppet.scenario.ScenarioRegistry
 class ExampleScenarios : ScenarioCatalog {
     override fun register(scenarios: ScenarioRegistry) {
         scenarios.suite(HelloScenarios())
+        scenarios.suite(ScreenScenarios())
     }
 }

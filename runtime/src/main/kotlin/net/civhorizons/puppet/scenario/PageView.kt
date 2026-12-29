@@ -8,13 +8,13 @@ import kotlin.time.Duration.Companion.seconds
  * The page an [Actor] has open, read as it changes: each read sees the page as it is now. The `expect` steps wait,
  * since a page fills in over several updates.
  */
-@Suppress("TooManyFunctions")
-class PageView internal constructor(private val actor: Actor, private val scenario: PuppetScenarioContext) {
+class PageView internal constructor(actor: Actor, scenario: PuppetScenarioContext) :
+    UiView(actor, scenario, "page") {
 
     /**
      * The page as it is now, or null if none is open.
      */
-    val current: PuppetPage? get() = actor.puppet.page
+    override val current: PuppetPage? get() = actor.puppet.page
 
     /**
      * The open page's class name.
@@ -22,13 +22,6 @@ class PageView internal constructor(private val actor: Actor, private val scenar
     val key: String? get() = current?.key
 
     val isOpen: Boolean get() = current != null
-
-    /**
-     * The text shown at [selector], such as `#Title`, or null if none is set.
-     */
-    fun text(selector: String): String? = current?.text(selector)
-
-    fun isVisible(selector: String): Boolean = current?.isVisible(selector) ?: false
 
     /**
      * The event data bound to each clickable selector, as JSON.
@@ -58,33 +51,6 @@ class PageView internal constructor(private val actor: Actor, private val scenar
         }
         return checkNotNull(found)
     }
-
-    /**
-     * Expect [selector] to show [text].
-     */
-    fun expectText(selector: String, text: String, within: Duration = 2.seconds) = scenario.eventually(
-        "${actor.name}'s page shows \"$text\" at $selector",
-        within,
-        explain = { "It shows ${text(selector)?.let { "\"$it\"" } ?: "nothing"}" },
-    ) { text(selector) == text }
-
-    /**
-     * Expect the text at [selector] to contain [text].
-     */
-    fun expectTextContaining(selector: String, text: String, within: Duration = 2.seconds) = scenario.eventually(
-        "${actor.name}'s page shows something with \"$text\" at $selector",
-        within,
-        explain = { "It shows ${text(selector)?.let { "\"$it\"" } ?: "nothing"}" },
-    ) { text(selector)?.contains(text) == true }
-
-    /**
-     * Expect [selector] to be shown, or hidden.
-     */
-    fun expectShown(selector: String, shown: Boolean = true, within: Duration = 2.seconds) = scenario.eventually(
-        "${actor.name} ${if (shown) "sees" else "doesn't see"} $selector",
-        within,
-        explain = { if (current == null) "No page is open" else "It is ${if (shown) "hidden" else "shown"}" },
-    ) { current != null && isVisible(selector) == shown }
 
     /**
      * Expect [selector] to be clickable.
