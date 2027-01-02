@@ -27,6 +27,7 @@ import com.hypixel.hytale.protocol.packets.player.ClientMovement
 import com.hypixel.hytale.protocol.packets.player.ClientReady
 import com.hypixel.hytale.protocol.packets.player.ClientTeleport
 import com.hypixel.hytale.protocol.packets.player.JoinWorld
+import com.hypixel.hytale.protocol.packets.world.UpdateTimeSettings
 import com.hypixel.hytale.protocol.packets.worldmap.ClearWorldMap
 import com.hypixel.hytale.protocol.packets.worldmap.UpdateWorldMap
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType
@@ -111,6 +112,10 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
 
     private var walking: ScheduledFuture<*>? = null
 
+    // Between being told to join a world and being added to it
+    @Volatile
+    private var joining = false
+
     val events: List<PuppetEvent> get() = synchronized(recorded) { recorded.toList() }
 
     val chat: List<PuppetEvent> get() = events.filter { it.kind == PuppetEvent.Kind.CHAT }
@@ -122,10 +127,18 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
     @Suppress("CyclomaticComplexMethod") // One branch per packet
     private fun receive(sent: ToClientPacket) {
         when (val packet = decode(sent)) {
-            is JoinWorld -> network.execute {
-                PuppetPlugin.LOGGER.atFine().log("Puppet %s joining a world", name)
-                send(ClientReady(true, false))
-                network.schedule({ send(ClientReady(true, true)) }, READY_DELAY_MS, TimeUnit.MILLISECONDS)
+            is JoinWorld -> {
+                joining = true
+                network.execute {
+                    PuppetPlugin.LOGGER.atFine().log("Puppet %s joining a world", name)
+                    send(ClientReady(true, false))
+                }
+            }
+            // The server sends this as soon as it has added the player to the world. A ready packet that comes sooner
+            // is dropped without a word, and the player is then never sent its first teleport.
+            is UpdateTimeSettings -> if (joining) {
+                joining = false
+                network.execute { send(ClientReady(true, true)) }
             }
             is ClientTeleport -> {
                 val target = packet.modelTransform.position?.let { Vector3d(it.x, it.y, it.z) } ?: position
@@ -491,6 +504,7 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
     private companion object {
         val DECODED: Set<Class<*>> = setOf(
             JoinWorld::class.java,
+            UpdateTimeSettings::class.java,
             ClientTeleport::class.java,
             ServerMessage::class.java,
             CustomPage::class.java,
@@ -503,7 +517,6 @@ class Puppet internal constructor(val name: String, val uuid: UUID, private val 
             ClearWorldMap::class.java,
         )
         const val MAX_EVENTS = 500
-        const val READY_DELAY_MS = 250L
         const val STEP_MS = 50L
         const val MILLIS_PER_SECOND = 1000.0
         const val WALK_SPEED = 4.3
